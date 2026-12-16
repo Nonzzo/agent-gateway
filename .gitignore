@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+.env
+config/gateway.yaml
+evals/results/*
+!evals/results/.gitkeep
+
+# private project context for Claude Code; never commit
+HANDOVER.md
+initial.md
+.DS_Store
+*.egg-info/
+log.txt
+.vscode/
+

@@ -1,0 +1,14 @@
+# Offline config for pipeline checks. Prices are MOCK numbers (illustrative ratio only), not real.
+default_route: frontier_only
+pricing_as_of: "mock"
+tiers:
+  small:
+    provider: mock
+    model: mock-small
+    price_in_per_mtok: 0.15
+    price_out_per_mtok: 0.60
+  frontier:
+    provider: mock
+    model: mock-frontier
+    price_in_per_mtok: 3.0
+    price_out_per_mtok: 15.0

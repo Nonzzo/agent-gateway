@@ -1,0 +1,26 @@
+# Copy to config/gateway.yaml and fill in. Negative prices are placeholders: the config
+# refuses to load until you set real numbers from each provider's current price page.
+default_route: frontier_only
+pricing_as_of: "REPLACE: date and tariff you copied (DeepSeek has peak/off-peak)"
+tiers:
+  small:
+    provider: openai_compat              # any OpenAI-style API: DeepSeek, OpenAI, vLLM, Ollama
+    model: "deepseek-flash"              # the API model id, not the display name
+    base_url: "https://api.deepseek.com"
+    api_key_env: DEEPSEEK_API_KEY
+    price_in_per_mtok: -1                # USD per 1M input tokens (cache miss)
+    price_out_per_mtok: -1               # USD per 1M output tokens
+    price_in_cached_per_mtok: -1         # USD per 1M cache-hit input tokens (omit = bill hits at full price)
+    extra_body:
+      thinking: {type: disabled}         # DeepSeek thinks by default
+  frontier:
+    provider: anthropic
+    model: "claude-opus-5-5"
+    api_key_env: ANTHROPIC_API_KEY
+    api_version: "2026-10-21"            # rejects temperature/top_p/top_k
+    default_max_tokens: 8192             # shared by thinking + answer
+    price_in_per_mtok: -1
+    price_out_per_mtok: -1
+    price_in_cached_per_mtok: -1
+    extra_body:
+      output_config: {effort: medium}    # Opus 5.5 always thinks; effort sets how much

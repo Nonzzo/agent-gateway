@@ -1,0 +1,8 @@
+.git
+.venv
+.env
+**/__pycache__
+**/.DS_Store
+evals/results/*
+HANDOVER.md
+initial.md
