@@ -42,6 +42,10 @@ async def run_one(client: httpx.AsyncClient, task: dict, rollout: int, *, route:
     if mock_oracle:
         headers["x-gw-mock-oracle"] = _oracle_header(task, rollout)
     body: dict = {"messages": task["messages"]}
+    if task["check"]["type"] == "json_fields":
+        # What a real client would send: the keys the prompt already asks for, never the values.
+        body["response_format"] = {"type": "json_schema", "json_schema": {
+            "name": "answer", "schema": {"type": "object", "required": sorted(task["check"]["expected"])}}}
     if temperature is not None:
         body["temperature"] = temperature
     if max_tokens is not None:
@@ -59,7 +63,10 @@ async def run_one(client: httpx.AsyncClient, task: dict, rollout: int, *, route:
         gw = data.get("gw", {})
         res = run_check(task["check"], content)
         rec.update(correct=res.correct, schema_valid=res.schema_valid, check_detail=res.detail,
-                   content=content[:500], tier=gw.get("tier"), cost_usd=gw.get("cost_usd", 0.0),
+                   content=content[:500], tier=gw.get("tier"), model=data.get("model"),
+                   route_reason=gw.get("route_reason"), attempts=gw.get("attempts"),
+                   escalation_reason=gw.get("escalation_reason"), retries=gw.get("retries", 0),
+                   failover_from=gw.get("failover_from"), peak_pricing=gw.get("peak_pricing", False), cost_usd=gw.get("cost_usd", 0.0),
                    latency_ms=gw.get("latency_ms"), input_tokens=data["usage"]["prompt_tokens"],
                    output_tokens=data["usage"]["completion_tokens"], trace_id=gw.get("trace_id"),
                    usage_reported=gw.get("usage_reported", True),

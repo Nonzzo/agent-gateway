@@ -6,12 +6,37 @@ so a half-edited config can't silently report $0 costs.
 from __future__ import annotations
 
 import os
+import re
+from datetime import date
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 DEFAULT_PROVIDER_NAMES = {"mock": "mock", "openai_compat": "openai", "anthropic": "anthropic"}
+
+
+class PeakConfig(BaseModel):
+    """Weekday hours (UTC) when every price of a tier is multiplied, e.g. DeepSeek's peak tariff."""
+    multiplier: float = Field(gt=0)
+    hours_utc: list[str]  # "01:00-04:00"; the end is exclusive
+    # Dates billed off-peak all day. Leave one out and that day's cost is overstated, not understated.
+    holidays: list[date] = []
+
+    def windows(self) -> list[tuple[int, int]]:
+        out = []
+        for span in self.hours_utc:
+            m = re.fullmatch(r"(\d\d):([0-5]\d)-(\d\d):([0-5]\d)", span)
+            start, end = (int(m[1]) * 60 + int(m[2]), int(m[3]) * 60 + int(m[4])) if m else (0, 0)
+            if not 0 <= start < end <= 24 * 60:
+                raise ValueError(f"bad peak window {span!r}; expected e.g. '01:00-04:00', start before end")
+            out.append((start, end))
+        return out
+
+    @model_validator(mode="after")
+    def _windows_parse(self) -> PeakConfig:
+        self.windows()
+        return self
 
 
 class TierConfig(BaseModel):
@@ -32,6 +57,10 @@ class TierConfig(BaseModel):
     default_max_tokens: int | None = None
     # Anthropic only: anthropic-version header (adapter default: 2026-10-21).
     api_version: str | None = None
+    # Tier to use when this one's provider is down (`routed` mode only). Pick a different provider.
+    fallback: str | None = None
+    # Prices above are off-peak; this multiplies them during peak hours.
+    peak: PeakConfig | None = None
 
     @field_validator("price_in_per_mtok", "price_out_per_mtok", "price_in_cached_per_mtok")
     @classmethod
@@ -60,10 +89,60 @@ class TierConfig(BaseModel):
         return self.provider_name or DEFAULT_PROVIDER_NAMES[self.provider]
 
 
+class RouterConfig(BaseModel):
+    """Settings for the `routed` mode. Tune on the dev split only."""
+    cheap_tier: str = "small"
+    strong_tier: str = "frontier"
+    # Prompts with at least this many numbers are treated as work over data, not simple extraction.
+    max_numbers: int = 20
+    calculation_patterns: list[str] = [r"\b(calculate|compute|solve|work out|how many|how much)\b"]
+
+    @field_validator("calculation_patterns")
+    @classmethod
+    def _valid_regex(cls, v: list[str]) -> list[str]:
+        for p in v:
+            try:
+                re.compile(p)
+            except re.error as exc:
+                raise ValueError(f"bad calculation pattern {p!r}: {exc}") from exc
+        return v
+
+
+class RetryConfig(BaseModel):
+    max_attempts: int = Field(3, ge=1)  # including the first; 1 turns retries off
+    base_delay_s: float = Field(0.5, ge=0)
+    max_delay_s: float = Field(8.0, ge=0)  # also the longest Retry-After worth waiting for
+    budget_s: float = Field(30.0, ge=0)  # no new retry starts once a tier has used this much time
+
+
+class BreakerConfig(BaseModel):
+    window_s: float = Field(60.0, gt=0)
+    min_calls: int = Field(5, ge=1)  # never trip on fewer calls than this
+    failure_rate: float = Field(0.5, gt=0, le=1)
+    open_s: float = Field(30.0, gt=0)  # how long to stop calling before sending one probe
+
+
+class ReliabilityConfig(BaseModel):
+    retry: RetryConfig = RetryConfig()
+    breaker: BreakerConfig = BreakerConfig()
+
+
+class TenantConfig(BaseModel):
+    daily_budget_usd: float | None = Field(None, ge=0)  # UTC day; None = no limit
+    # From this share of the budget, `routed` requests all use the cheap tier.
+    degrade_at: float | None = Field(None, gt=0, le=1)
+
+
 class GatewayConfig(BaseModel):
     default_route: str = "frontier_only"
     pricing_as_of: str | None = None
     tiers: dict[str, TierConfig]
+    router: RouterConfig = RouterConfig()
+    reliability: ReliabilityConfig = ReliabilityConfig()
+    # When set, requests from any other tenant are refused. Empty = accept any tenant, no budgets.
+    # x-gw-tenant is taken at its word: put authentication in front before trusting it.
+    tenants: dict[str, TenantConfig] = {}
+    state_path: str | None = None  # SQLite file for spend and kill switches; None = lost on restart
 
     @field_validator("tiers")
     @classmethod
@@ -72,6 +151,16 @@ class GatewayConfig(BaseModel):
         if missing:
             raise ValueError(f"missing tiers: {sorted(missing)}")
         return v
+
+    @model_validator(mode="after")
+    def _router_tiers_exist(self) -> GatewayConfig:
+        unknown = {self.router.cheap_tier, self.router.strong_tier} - set(self.tiers)
+        if unknown:
+            raise ValueError(f"router uses tiers that are not configured: {sorted(unknown)}")
+        for name, tier in self.tiers.items():
+            if tier.fallback is not None and (tier.fallback == name or tier.fallback not in self.tiers):
+                raise ValueError(f"tier {name!r} has an invalid fallback {tier.fallback!r}")
+        return self
 
 
 def load_config(path: str | os.PathLike | None = None) -> GatewayConfig:

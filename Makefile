@@ -7,7 +7,7 @@ test:
 	python -m pytest -q
 
 serve:
-	GW_ENV_FILE=.env uvicorn gateway.main:app --reload --port 8000
+	GW_ENV_FILE=.env uvicorn gateway.main:app --reload --reload-include '*.yaml' --port 8000
 
 tasks:
 	python -m evals.tasks.generate_family_a

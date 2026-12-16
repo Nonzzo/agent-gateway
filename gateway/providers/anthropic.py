@@ -15,7 +15,7 @@ import httpx
 
 from ..config import TierConfig
 from .base import ChatRequest, ChatResult, ProviderError
-from .http_util import error_from_exception, error_from_status
+from .http_util import bad_response, error_from_exception, error_from_response
 
 DEFAULT_API_VERSION = "2026-10-21"
 DEFAULT_MAX_TOKENS = 8192  # required by the API; on thinking models it is shared with thinking
@@ -52,8 +52,14 @@ class AnthropicProvider:
         except httpx.HTTPError as exc:
             raise error_from_exception(exc) from exc
         if r.status_code >= 400:
-            raise error_from_status(r.status_code, r.text)
-        data = r.json()
+            raise error_from_response(r)
+        try:
+            return self._parse(r.json(), req)
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise bad_response(exc) from exc
+
+    @staticmethod
+    def _parse(data: dict, req: ChatRequest) -> ChatResult:
         text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
         usage = data.get("usage") or {}
         reported = "input_tokens" in usage and "output_tokens" in usage

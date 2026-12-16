@@ -14,4 +14,6 @@ initial.md
 *.egg-info/
 log.txt
 .vscode/
-
+.dockerignore
+var/
+.doc

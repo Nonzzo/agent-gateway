@@ -13,7 +13,14 @@ def _usd(x) -> str:
     return "n/a" if x is None else f"${x:.6f}"
 
 
-def render_markdown(summaries: list[dict]) -> str:
+def cost_per_completed_task(summary: dict, failure_cost: float) -> float:
+    """Model cost per task plus what its failures cost to put right (e.g. human rework).
+
+    Cost per success treats a failure as nearly free, which flatters cheap, unreliable configs."""
+    return summary["cost_usd"]["per_rollout"] + (1 - summary["success_rate"]["mean"]) * failure_cost
+
+
+def render_markdown(summaries: list[dict], failure_cost: float | None = None) -> str:
     lines = []
     if any(s.get("synthetic_mock") for s in summaries):
         lines.append("> WARNING: at least one run used the mock oracle. Those numbers validate the pipeline "
@@ -32,6 +39,13 @@ def render_markdown(summaries: list[dict]) -> str:
             f"[{sr['ci95'][0]:.3f}, {sr['ci95'][1]:.3f}] | {_usd(s['cost_usd']['per_rollout'])} | "
             f"{_usd(s['cost_usd']['per_success'])} | {p50} / {p95} | {s['schema_valid_rate']:.3f} | "
             f"{s['error_rate']:.3f} |")
+    if failure_cost is not None and summaries:
+        lines += ["", f"Cost per completed task, if each failure costs ${failure_cost:g} to put right:", "",
+                  "| config | model cost | failure cost | total per task |", "|---|---|---|---|"]
+        for s in sorted(summaries, key=lambda s: cost_per_completed_task(s, failure_cost)):
+            total = cost_per_completed_task(s, failure_cost)
+            model = s["cost_usd"]["per_rollout"]
+            lines.append(f"| {s['label']} | {_usd(model)} | {_usd(total - model)} | {_usd(total)} |")
     if any(s.get("truncated_rate", 0) > 0 for s in summaries):
         lines.append("\n> Some rollouts hit max_tokens (truncated); those configs undercount success.")
     if any(s.get("usage_unreported_rate", 0) > 0 for s in summaries):
@@ -64,3 +78,30 @@ def measure_difficulty(rollouts_path: str | Path, out_path: str | Path) -> dict:
         out[tid] = {"small_pass_rate": rate, "bucket": "easy" if rate >= 0.8 else "medium" if rate >= 0.4 else "hard"}
     Path(out_path).write_text(json.dumps(out, indent=2) + "\n")
     return out
+
+
+def router_regret(control_paths: list[str | Path], routed_path: str | Path, failure_cost: float) -> dict:
+    """How far the router is from always picking the best tier for each task.
+
+    Per task, a config costs mean(model cost) + failure rate * failure_cost. The oracle takes the
+    cheapest control per task. It is slightly optimistic: it picks using the same runs it is scored on."""
+    def per_task(path: str | Path) -> dict[str, float]:
+        costs: dict[str, list[float]] = {}
+        for line in Path(path).read_text().splitlines():
+            if line.strip():
+                r = json.loads(line)
+                costs.setdefault(r["task_id"], []).append(r["cost_usd"] + (0.0 if r["correct"] else failure_cost))
+        return {t: sum(v) / len(v) for t, v in costs.items()}
+
+    controls = {Path(p).name.removesuffix(".rollouts.jsonl"): per_task(p) for p in control_paths}
+    routed = per_task(routed_path)
+    for name, tasks in controls.items():
+        if set(tasks) != set(routed):
+            raise ValueError(f"{name} and the routed run cover different tasks")
+    mean = lambda d: sum(d.values()) / len(d)  # noqa: E731
+    oracle = {t: min(c[t] for c in controls.values()) for t in routed}
+    best = min(controls, key=lambda name: mean(controls[name]))
+    return {"failure_cost_usd": failure_cost, "controls": {k: mean(v) for k, v in controls.items()},
+            "best_control": best, "routed": mean(routed), "oracle": mean(oracle),
+            "regret": mean(routed) - mean(oracle), "saving_vs_best_control": mean(controls[best]) - mean(routed),
+            "worst_tasks": sorted(routed, key=lambda t: oracle[t] - routed[t])[:5]}
