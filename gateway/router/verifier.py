@@ -9,6 +9,9 @@ import json
 
 from ..providers import ChatResult
 
+# Every reason verify() can return; telemetry zeroes a counter for each.
+ESCALATION_REASONS = ("truncated", "empty", "invalid_json", "missing_keys")
+
 
 def _parse_json(text: str):
     text = text.strip()
