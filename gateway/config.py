@@ -9,6 +9,7 @@ import os
 import re
 from datetime import date
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -89,6 +90,15 @@ class TierConfig(BaseModel):
         return self.provider_name or DEFAULT_PROVIDER_NAMES[self.provider]
 
 
+def _valid_patterns(v: list[str]) -> list[str]:
+    for p in v:
+        try:
+            re.compile(p)
+        except re.error as exc:
+            raise ValueError(f"bad pattern {p!r}: {exc}") from exc
+    return v
+
+
 class RouterConfig(BaseModel):
     """Settings for the `routed` mode. Tune on the dev split only."""
     cheap_tier: str = "small"
@@ -97,15 +107,7 @@ class RouterConfig(BaseModel):
     max_numbers: int = 20
     calculation_patterns: list[str] = [r"\b(calculate|compute|solve|work out|how many|how much)\b"]
 
-    @field_validator("calculation_patterns")
-    @classmethod
-    def _valid_regex(cls, v: list[str]) -> list[str]:
-        for p in v:
-            try:
-                re.compile(p)
-            except re.error as exc:
-                raise ValueError(f"bad calculation pattern {p!r}: {exc}") from exc
-        return v
+    _patterns_valid = field_validator("calculation_patterns")(classmethod(lambda cls, v: _valid_patterns(v)))
 
 
 class RetryConfig(BaseModel):
@@ -127,10 +129,46 @@ class ReliabilityConfig(BaseModel):
     breaker: BreakerConfig = BreakerConfig()
 
 
+Strictness = Literal["off", "exact", "semantic"]
+STRICTNESS_ORDER = ("off", "exact", "semantic")  # least to most lenient
+
+
+class CacheConfig(BaseModel):
+    """Answer cache. Off unless enabled. Chosen on the dev split of evals/cache/pairs.yaml."""
+    enabled: bool = False
+    # off: never; exact: same text after folding case, spaces and end punctuation; semantic: also a similar
+    # prompt that passes the guard in gateway/cache/guard.py. Tenants and requests can only make it stricter.
+    strictness: Strictness = "semantic"
+    embeddings_base_url: str = "http://localhost:11434/v1"  # any OpenAI-style /embeddings API
+    embeddings_model: str = "nomic-embed-text-t4"  # `make embeddings EMBED_MODEL=nomic-embed-text`
+    embeddings_api_key_env: str | None = None
+    embeddings_timeout_s: float = Field(1.0, gt=0)  # slower than this counts as a miss, never an error
+    threshold: float = Field(0.92, gt=0, le=1)
+    ttl_s: float = Field(3600, gt=0)
+    max_entries: int = Field(10_000, ge=1)  # across all partitions; the oldest go first
+    # Matched against the last user message, ignoring case. A match skips the cache both ways.
+    time_sensitive_patterns: list[str] = [
+        r"\b(today|tonight|tomorrow|yesterday|now|currently|current|latest|recent|recently|so far|"
+        r"at the moment|up to date|live|real[- ]?time|weather|news|stock price|exchange rate|score)\b",
+        r"\b(this|last|next) (morning|afternoon|evening|night|hour|week|weekend|month|quarter|year)\b",
+    ]
+    # Requests that ask for something to be done rather than answered.
+    mutation_patterns: list[str] = [
+        r"^\W*(please\s+)?(delete|remove|drop|cancel|refund|send|email|transfer|pay|book|create|add|update|"
+        r"change|set|deploy|restart|reboot|grant|revoke|disable|enable|scale|lock|unlock|approve|reject|"
+        r"submit|post|publish|merge|roll ?back|terminate|kill|shut ?down|purchase|order|subscribe|"
+        r"unsubscribe|reset|rotate|run|execute|open|close)\b",
+    ]
+
+    _patterns_valid = field_validator("time_sensitive_patterns", "mutation_patterns")(
+        classmethod(lambda cls, v: _valid_patterns(v)))
+
+
 class TenantConfig(BaseModel):
     daily_budget_usd: float | None = Field(None, ge=0)  # UTC day; None = no limit
     # From this share of the budget, `routed` requests all use the cheap tier.
     degrade_at: float | None = Field(None, gt=0, le=1)
+    cache: Strictness | None = None  # None = cache.strictness
 
 
 class GatewayConfig(BaseModel):
@@ -143,6 +181,7 @@ class GatewayConfig(BaseModel):
     # x-gw-tenant is taken at its word: put authentication in front before trusting it.
     tenants: dict[str, TenantConfig] = {}
     state_path: str | None = None  # SQLite file for spend and kill switches; None = lost on restart
+    cache: CacheConfig = CacheConfig()
 
     @field_validator("tiers")
     @classmethod

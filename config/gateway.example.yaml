@@ -10,6 +10,12 @@ reliability:                             # these are the defaults
   retry: {max_attempts: 3, base_delay_s: 0.5, max_delay_s: 8, budget_s: 30}
   breaker: {window_s: 60, min_calls: 5, failure_rate: 0.5, open_s: 30}
 state_path: var/gateway.sqlite3          # spend and kill switches survive restarts
+cache:                                   # answer cache; see README "Answer cache"
+  enabled: false
+  strictness: semantic                   # off | exact | semantic; tenants and requests can only tighten it
+  embeddings_model: nomic-embed-text-t4  # make embeddings EMBED_MODEL=nomic-embed-text
+  threshold: 0.92                        # chosen on the dev split of evals/cache/pairs.yaml
+  ttl_s: 3600
 tenants:                                 # any other x-gw-tenant is refused
   default: {daily_budget_usd: 1.00, degrade_at: 0.8}   # requests without the header
   eval: {daily_budget_usd: 1.00}         # the eval runner; no degrade_at, so runs stay comparable

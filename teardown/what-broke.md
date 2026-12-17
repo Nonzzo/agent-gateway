@@ -62,3 +62,36 @@ Format per entry: date | what you expected | what happened | root cause | fix | 
   a silent series for 5 minutes by default.
 - **Fix:** `metric_expiration: 30s`. A stopped gateway's series were gone when checked 45 seconds later.
 - **Detecting it in prod:** alert when more instances report metrics than are running.
+
+## 2026-12-17 | Looking in the cache took longer than some model calls
+
+- **Expected:** embedding a short prompt with a 45 MB local model takes a few milliseconds.
+- **Happened:** each lookup took about 630 ms on an idle 15-core Mac. Pinning the container to four cores made
+  it 2.5 to 5 seconds.
+- **Root cause:** Ollama started one thread per core and the threads spent their time waiting on each other.
+  Pinning cores left the same 15 threads fighting over four.
+- **Fix:** `make embeddings` creates a copy of the model capped at 4 threads. Lookups now take 5 to 8 ms.
+- **Detecting it in prod:** time the cache lookup separately from the model call and alert on its p95.
+
+## 2026-12-17 | No similarity threshold makes the cache safe
+
+- **Expected:** a high enough threshold rejects questions that need a different answer.
+- **Happened:** on dev (40 traps, 24 true rewordings) every one of the three embedding models still accepted 5%
+  of the traps at 0.99, where it caught at most 25% of the rewordings. "How much does Ada owe Chidi?" and
+  "How much does Chidi owe Ada?" score 0.987 to 0.993.
+- **Root cause:** embeddings measure what a question is about. Swapped names, IDs and dates barely move them.
+- **Fix:** similarity only proposes a match; `gateway/cache/guard.py` must approve it. With nomic-embed-text at
+  0.92, dev false hits fell from 45% to 2.5%, and hits on rewordings from 66.7% to 58.3%.
+- **Detecting it in prod:** answer a sample of cache hits again with the model and compare (shadow checks).
+
+## 2026-12-17 | The guard passed every trap and still let a wrong answer through
+
+- **Expected:** with the guard, "How do I rotate an AWS secret key?" would not get the cached answer to
+  "How do I rotate an AWS access key?".
+- **Happened:** in the first live check it was a hit at similarity 0.936. No number, name, negation or listed
+  word differed, so the guard had nothing to object to.
+- **Root cause:** the guard only checked lists of words I had thought of. An ordinary noun swapped for another
+  passed whenever similarity was high.
+- **Fix:** reject when exactly one content word differs on each side. Dev traps let through fell from 4 to 2;
+  one rewording ("owns" vs "is the owner of") is now missed. The case is a unit test.
+- **Detecting it in prod:** shadow checks of sampled hits (next): a wrong hit looks like a correct answer.

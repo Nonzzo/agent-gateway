@@ -28,6 +28,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--temperature", type=float, default=None,
                    help="omit for Anthropic tiers (API 2026-10-21 rejects it) and DeepSeek thinking mode (ignored)")
     r.add_argument("--max-tokens", type=int, default=None)
+    r.add_argument("--cache", action="store_true",
+                   help="let the gateway's answer cache serve rollouts (off by default: rollouts stay independent)")
     r.add_argument("--limit", type=int, default=0, help="debug: only the first N tasks")
     r.add_argument("--out", default="evals/results")
 

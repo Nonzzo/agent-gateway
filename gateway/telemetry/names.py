@@ -39,6 +39,9 @@ GW_SWITCH = "gw.switch"
 GW_PEAK = "gw.peak_pricing"
 GW_BREAKER_STATE = "gw.breaker.state"
 GW_VERIFY_RESULT = "gw.verify.result"  # "ok" or the failure reason
+GW_CACHE_RESULT = "gw.cache.result"  # hit | miss | bypass | off
+GW_CACHE_REASON = "gw.cache.reason"  # exact/semantic for hits, else why not
+GW_CACHE_SIMILARITY = "gw.cache.similarity"  # span-only
 
 METRIC_REQUESTS = "gw.requests"
 METRIC_COST = "gw.cost.usd"
@@ -50,3 +53,5 @@ METRIC_BUDGET_LIMIT = "gw.budget.limit.usd"
 METRIC_BUDGET_SPENT = "gw.budget.spent.usd"
 METRIC_SWITCH_ACTIVE = "gw.switch.active"
 METRIC_BREAKER_TRANSITIONS = "gw.breaker.transitions"
+METRIC_CACHE_LOOKUPS = "gw.cache.lookups"
+METRIC_CACHE_SAVED = "gw.cache.saved.usd"

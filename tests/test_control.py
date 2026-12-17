@@ -166,7 +166,7 @@ def test_changing_one_switch_keeps_the_others(gw):
 def test_bad_switch_is_an_error_not_a_silent_no_op(gw, change, status):
     assert gw.switch(**change).status_code == status
     assert gw.status()["switches"] == {"stop_all": False, "force_tier": None, "disabled_providers": [],
-                                       "blocked_tenants": []}
+                                       "blocked_tenants": [], "cache_off": False}
 
 
 def test_admin_needs_the_token(gw, monkeypatch):

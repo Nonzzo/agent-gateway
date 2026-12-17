@@ -12,6 +12,7 @@ class SwitchState(BaseModel):
     force_tier: str | None = None  # send all `routed` requests to this tier
     disabled_providers: list[str] = []  # never call these; `routed` fails over
     blocked_tenants: list[str] = []
+    cache_off: bool = False  # serve nothing from the answer cache and store nothing in it
 
 
 class SwitchUpdate(BaseModel):
@@ -22,6 +23,7 @@ class SwitchUpdate(BaseModel):
     force_tier: str | None = None
     disabled_providers: list[str] | None = None
     blocked_tenants: list[str] | None = None
+    cache_off: bool | None = None
 
 
 class Switches:
@@ -37,7 +39,7 @@ class Switches:
     def update(self, change: SwitchUpdate) -> SwitchState:
         """Raises ValueError for names that don't exist."""
         sent = change.model_dump(exclude_unset=True)
-        for field in ("stop_all", "disabled_providers", "blocked_tenants"):
+        for field in ("stop_all", "disabled_providers", "blocked_tenants", "cache_off"):
             if field in sent and sent[field] is None:
                 raise ValueError(f"{field} cannot be null")
         providers = {t.otel_provider_name for t in self._cfg.tiers.values()}
