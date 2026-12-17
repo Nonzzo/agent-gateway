@@ -112,7 +112,8 @@ Traces: `gateway.request` (root) -> `route.decide` -> `chat {model}` -> `verify`
 escalates. Metrics: `gen_ai.client.token.usage`, `gen_ai.client.operation.duration`, `gw.requests` (one per
 client request), `gw.cost.usd`, `gw.escalations`, `gw.retries`, `gw.failovers`, `gw.breaker.state` (0 closed,
 1 half-open, 2 open), `gw.breaker.transitions`, `gw.budget.spent.usd`, `gw.budget.limit.usd`,
-`gw.switch.active`. Budget and switch refusals count as `gw.outcome="refused"`, not as errors. The Collector's Prometheus exporter
+`gw.switch.active`, and for streams `gen_ai.client.inference.time_to_first_chunk` and
+`gw.request.time_to_first_token` (see Streaming). Budget and switch refusals count as `gw.outcome="refused"`, not as errors. The Collector's Prometheus exporter
 adds unit/type suffixes; the resulting Prometheus series are `gen_ai_client_token_usage_*`,
 `gen_ai_client_operation_duration_seconds_*`, `gw_requests_total`, and `gw_cost_usd_total`.
 
@@ -120,6 +121,26 @@ The OTel GenAI semantic conventions are still in Development status. Every `gen_
 `gateway/telemetry/names.py`; re-verify them against the upstream repo before publishing and record
 the version here: **verified against: _(fill in)_**. Run/task ids go on spans only, never on metrics
 (cardinality); a test enforces this.
+
+## Streaming
+
+`"stream": true` returns OpenAI-style server-sent events (`chat.completion.chunk`, then `data: [DONE]`). The
+last chunk before `[DONE]` has empty `choices`, the `usage`, and the `gw` block.
+
+- **Retries and failover still apply until the first answer text is sent.** Reasoning chunks aren't sent, so
+  an error while a model is still thinking is retried. If nothing can be sent, the client gets a normal HTTP
+  error. After the first text, an error ends the stream with a `data: {"error": {...}}` event, since the 200
+  has gone out, and counts as a failed request.
+- **No escalation** in `routed` mode: the client is reading the first answer as it is written.
+- **Cache:** hits stream as one chunk; streamed answers are stored once complete and usable.
+- **A client that leaves mid-stream** frees its breaker slot and is recorded as `client_cancelled`. The
+  provider may still bill for that call, and the gateway can't see the cost.
+- **Time to first token, two ways.** `gen_ai.client.inference.time_to_first_chunk` (GenAI conventions) runs
+  per provider call from before the first attempt to the first chunk of output, reasoning included.
+  `gw.request.time_to_first_token` runs from the request reaching the gateway to the first answer text
+  sent, which is what a user waits for; it is the one to put an SLO on. Both are in the `gw` block as
+  `provider_ttfc_ms` and `ttft_ms`. On thinking models the gap between them is time spent thinking.
+- `python -m evals.runner run ... --stream` records time to first token per rollout, and `report` adds a table.
 
 ## Answer cache
 
@@ -149,6 +170,7 @@ Off unless `cache: {enabled: true}` is in the config. Start the embedding servic
   the response, through the normal retries and breakers. They are charged to a `cache-shadow` ledger entry with
   their own `shadow.daily_budget_usd`, never to the tenant. `GET /admin/cache/shadow` shows counts and the
   latest disagreements with both answers; `gw.cache.shadow.checks` counts them by match and result.
+  nomic-embed-text reads at most 2,048 tokens, so for longer answers only the start is compared.
 
 Measured on the dev split of `evals/cache/pairs.yaml` (handwritten traps and rewordings):
 
@@ -220,5 +242,5 @@ agents/ slo/ chaos/   week 4 stubs      teardown/   what-broke.md template
 
 | Week | Adds |
 |---|---|
-| 3 | Done: partitioned cache, skip rules, red-team set, shadow checks. Next: streaming + TTFT. |
+| 3 | Done: partitioned cache, skip rules, red-team set, shadow checks, streaming + time to first token. |
 | 4 | SLO specs and burn-rate alerts, dashboards, runbooks, chaos tests, teardown write-up. |

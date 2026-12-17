@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import AsyncIterator, NamedTuple, Protocol
 
 
 @dataclass
@@ -26,6 +26,12 @@ class ChatResult:
     truncated: bool = False  # output stopped at max_tokens (a defect flag, not a model answer)
 
 
+class Chunk(NamedTuple):
+    """A piece of a streamed answer. Reasoning chunks count for time to first chunk but aren't the answer."""
+    text: str
+    reasoning: bool = False
+
+
 class ProviderError(Exception):
     """error_type is low-cardinality on purpose: it becomes the OTel error.type attribute."""
 
@@ -44,5 +50,9 @@ class Provider(Protocol):
     name: str
 
     async def chat(self, req: ChatRequest) -> ChatResult: ...
+
+    def stream(self, req: ChatRequest) -> AsyncIterator[Chunk | ChatResult]:
+        """Chunks as they arrive, then one ChatResult (full text and usage) last. Raises ProviderError."""
+        ...
 
     async def aclose(self) -> None: ...

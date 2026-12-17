@@ -19,6 +19,7 @@ CLIENT_ERRORS = frozenset({"client_error", "unsupported_parameter"})
 STATE_VALUES = {"closed": 0, "half_open": 1, "open": 2}
 
 DURATION_BUCKETS = [0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.56, 5.12, 10.24, 20.48, 40.96, 81.92]
+TTFC_BUCKETS = [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60]  # advised by the GenAI conventions
 TOKEN_BUCKETS = [1, 4, 16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864]
 
 
@@ -48,6 +49,10 @@ class Telemetry:
                  aggregation=ExplicitBucketHistogramAggregation(DURATION_BUCKETS)),
             View(instrument_name=n.METRIC_TOKEN_USAGE,
                  aggregation=ExplicitBucketHistogramAggregation(TOKEN_BUCKETS)),
+            View(instrument_name=n.METRIC_TIME_TO_FIRST_CHUNK,
+                 aggregation=ExplicitBucketHistogramAggregation(TTFC_BUCKETS)),
+            View(instrument_name=n.METRIC_REQUEST_TTFT,
+                 aggregation=ExplicitBucketHistogramAggregation(TTFC_BUCKETS)),
         ]
         self.meter_provider = MeterProvider(resource=resource, metric_readers=readers, views=views)
         meter = self.meter_provider.get_meter("agent-gateway")
@@ -55,6 +60,10 @@ class Telemetry:
                                                    description="GenAI client operation duration")
         self._token_usage = meter.create_histogram(n.METRIC_TOKEN_USAGE, unit="{token}",
                                                    description="Input/output tokens per call")
+        self._ttfc = meter.create_histogram(n.METRIC_TIME_TO_FIRST_CHUNK, unit="s",
+                                            description="Time to the first chunk of a streamed provider response")
+        self._request_ttft = meter.create_histogram(n.METRIC_REQUEST_TTFT, unit="s",
+                                                    description="Request arrival to the first answer text sent")
         self._requests = meter.create_counter(n.METRIC_REQUESTS, unit="{request}",
                                               description="Gateway requests by tier and outcome")
         # "{USD}" is an annotation, so the Prometheus name is gw_cost_usd_total, not gw_cost_usd_USD_total
@@ -180,6 +189,14 @@ class Telemetry:
 
     def record_shadow(self, *, tenant: str, match: str, result: str) -> None:
         self._cache_shadow.add(1, {n.GW_TENANT: tenant, n.GW_CACHE_REASON: match, n.GW_SHADOW_RESULT: result})
+
+    def record_time_to_first_chunk(self, seconds: float, *, provider: str, request_model: str) -> None:
+        self._ttfc.record(seconds, {n.GEN_AI_OPERATION_NAME: "chat", n.GEN_AI_PROVIDER_NAME: provider,
+                                    n.GEN_AI_REQUEST_MODEL: request_model})
+
+    def record_request_ttft(self, seconds: float, *, tier: str, tenant: str, route_mode: str, cache: str) -> None:
+        self._request_ttft.record(seconds, {n.GW_TIER: tier, n.GW_TENANT: tenant, n.GW_ROUTE_MODE: route_mode,
+                                            n.GW_CACHE_RESULT: cache})
 
     def shutdown(self) -> None:
         self.tracer_provider.shutdown()

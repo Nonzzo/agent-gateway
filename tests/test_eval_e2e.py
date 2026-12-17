@@ -54,3 +54,15 @@ def test_error_samples_surface_in_summary():
 
     recs = [{"task_id": "t", "family": "f", "difficulty": "easy", "correct": False, "error": "http 502: boom"}] * 3
     assert summarize(recs, {})["error_samples"] == [{"error": "http 502: boom", "count": 3}]
+
+
+def test_streamed_run_matches_and_reports_ttft(tmp_path):
+    plain = _run("small_only", tmp_path / "a", "plain")
+    args = build_parser().parse_args(["run", "--inprocess", "--mock-oracle", "--route", "small_only", "--label",
+                                      "streamed", "--split", "holdout", "--k", "3", "--out", str(tmp_path / "b"),
+                                      "--stream"])
+    streamed = asyncio.run(run_eval(args))
+    assert streamed["error_rate"] == 0 and streamed["success_rate"] == plain["success_rate"]
+    assert streamed["cost_usd"]["total"] == plain["cost_usd"]["total"]
+    assert plain["ttft_ms"] is None and streamed["ttft_ms"]["p50"] is not None
+    assert "Time to first token" in render_markdown(load_summaries(tmp_path / "b"))

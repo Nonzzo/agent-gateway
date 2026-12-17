@@ -11,7 +11,7 @@ import asyncio
 import hashlib
 
 from ..config import TierConfig
-from .base import ChatRequest, ChatResult
+from .base import ChatRequest, ChatResult, Chunk
 
 DEFAULT_ACCURACY = {
     "small": {"easy": 0.95, "medium": 0.70, "hard": 0.35},
@@ -51,6 +51,12 @@ class MockProvider:
         return ChatResult(content=text, model=self.cfg.model, input_tokens=input_tokens,
                           output_tokens=max(1, len(text) // 4), finish_reason="stop",
                           raw_id=f"mock-{self.tier}")
+
+    async def stream(self, req: ChatRequest):
+        result = await self.chat(req)  # waits latency_s: the time to the first chunk
+        for i, word in enumerate(result.content.split(" ")):
+            yield Chunk(word if i == 0 else " " + word)
+        yield result
 
     async def aclose(self) -> None:
         return None

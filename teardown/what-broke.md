@@ -107,3 +107,15 @@ Format per entry: date | what you expected | what happened | root cause | fix | 
 - **Fix:** the baseline for semantic hits is the rewording rate (about 12.5%, from 24 pairs), stated in the
   README. One check catches only 37.5% of wrong hits, so alerts must use the rate over many checks.
 - **Detecting it in prod:** calibrate on your own traffic: label a sample of shadow disagreements by hand.
+
+## 2026-12-17 | The first cache lookup after a quiet spell took 300 ms
+
+- **Expected:** a cache lookup adds about 20 ms before the model call.
+- **Happened:** in the first live streaming test, the gateway took 314 ms longer than the provider to reach the
+  first token (`ttft_ms` 1270 vs `provider_ttfc_ms` 956). The next request lost only 38 ms.
+- **Root cause:** Ollama unloads a model after 5 idle minutes, and reloading nomic-embed-text took about 0.3 s.
+  Measured after the fix: 308 ms for the first lookup, then 20 ms.
+- **Fix:** `OLLAMA_KEEP_ALIVE: "-1"` in `deploy/docker-compose.yml`. The first lookup after a container restart
+  still pays the load.
+- **Detecting it in prod:** compare `gw.request.time_to_first_token` with
+  `gen_ai.client.inference.time_to_first_chunk`. The gap is time spent in the gateway.

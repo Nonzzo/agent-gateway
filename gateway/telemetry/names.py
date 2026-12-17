@@ -14,10 +14,14 @@ GEN_AI_USAGE_INPUT_TOKENS = "gen_ai.usage.input_tokens"
 GEN_AI_USAGE_OUTPUT_TOKENS = "gen_ai.usage.output_tokens"
 GEN_AI_CONVERSATION_ID = "gen_ai.conversation.id"
 GEN_AI_TOKEN_TYPE = "gen_ai.token.type"
+GEN_AI_RESPONSE_TIME_TO_FIRST_CHUNK = "gen_ai.response.time_to_first_chunk"  # span, seconds
 ERROR_TYPE = "error.type"
 
 METRIC_TOKEN_USAGE = "gen_ai.client.token.usage"
 METRIC_OPERATION_DURATION = "gen_ai.client.operation.duration"
+# Checked 2026-12-17 in open-telemetry/semantic-conventions-genai: from the start of the call (retries
+# included) to the first chunk carrying output, reasoning included. Streaming calls only.
+METRIC_TIME_TO_FIRST_CHUNK = "gen_ai.client.inference.time_to_first_chunk"
 
 # --- gateway-specific ---
 GW_TENANT = "gw.tenant"
@@ -39,6 +43,8 @@ GW_SWITCH = "gw.switch"
 GW_PEAK = "gw.peak_pricing"
 GW_BREAKER_STATE = "gw.breaker.state"
 GW_VERIFY_RESULT = "gw.verify.result"  # "ok" or the failure reason
+GW_STREAM = "gw.stream"  # span-only: the client asked for a stream
+GW_TTFT_S = "gw.time_to_first_token"  # span-only, seconds: request arrival to first answer text sent
 GW_CACHE_RESULT = "gw.cache.result"  # hit | miss | bypass | off
 GW_CACHE_REASON = "gw.cache.reason"  # exact/semantic for hits, else why not
 GW_CACHE_SIMILARITY = "gw.cache.similarity"  # span-only
@@ -59,3 +65,5 @@ METRIC_BREAKER_TRANSITIONS = "gw.breaker.transitions"
 METRIC_CACHE_LOOKUPS = "gw.cache.lookups"
 METRIC_CACHE_SAVED = "gw.cache.saved.usd"
 METRIC_CACHE_SHADOW = "gw.cache.shadow.checks"
+# From the request reaching the gateway to the first answer text sent to the client (streams only).
+METRIC_REQUEST_TTFT = "gw.request.time_to_first_token"

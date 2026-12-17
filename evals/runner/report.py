@@ -39,6 +39,13 @@ def render_markdown(summaries: list[dict], failure_cost: float | None = None) ->
             f"[{sr['ci95'][0]:.3f}, {sr['ci95'][1]:.3f}] | {_usd(s['cost_usd']['per_rollout'])} | "
             f"{_usd(s['cost_usd']['per_success'])} | {p50} / {p95} | {s['schema_valid_rate']:.3f} | "
             f"{s['error_rate']:.3f} |")
+    streamed = [s for s in summaries if s.get("ttft_ms")]
+    if streamed:
+        lines += ["", "Time to first token (streamed runs; from the request reaching the gateway):", "",
+                  "| config | p50 ms | p95 ms | p50 / p95 ms to the full answer |", "|---|---|---|---|"]
+        for s in streamed:
+            t, lat = s["ttft_ms"], s["latency_ms"]
+            lines.append(f"| {s['label']} | {t['p50']:.0f} | {t['p95']:.0f} | {lat['p50']:.0f} / {lat['p95']:.0f} |")
     if failure_cost is not None and summaries:
         lines += ["", f"Cost per completed task, if each failure costs ${failure_cost:g} to put right:", "",
                   "| config | model cost | failure cost | total per task |", "|---|---|---|---|"]

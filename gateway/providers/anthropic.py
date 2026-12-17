@@ -8,14 +8,22 @@ Checked against the docs as of 2026-12-14:
 - Responses carry thinking blocks; only text blocks become the answer.
 - usage.input_tokens excludes cache reads/writes; they are added back so input_tokens
   means "all prompt tokens" across providers.
+
+Streaming, checked 2026-12-17: message_start carries the model and input usage; content_block_delta
+carries text_delta (the answer) or thinking_delta (reasoning); message_delta carries stop_reason and
+cumulative usage (sometimes none); message_stop ends it. ping events can come at any time, and an
+`error` event (e.g. overloaded_error) can arrive after the 200.
 """
 from __future__ import annotations
+
+from typing import AsyncIterator
 
 import httpx
 
 from ..config import TierConfig
-from .base import ChatRequest, ChatResult, ProviderError
-from .http_util import bad_response, error_from_exception, error_from_response
+from .base import ChatRequest, ChatResult, Chunk, ProviderError
+from .http_util import (bad_response, error_from_exception, error_from_response, error_from_stream, sse_events,
+                        stream_cut)
 
 DEFAULT_API_VERSION = "2026-10-21"
 DEFAULT_MAX_TOKENS = 8192  # required by the API; on thinking models it is shared with thinking
@@ -30,7 +38,7 @@ class AnthropicProvider:
         self._base = (cfg.base_url or "https://api.anthropic.com").rstrip("/")
         self._version = cfg.api_version or DEFAULT_API_VERSION
 
-    async def chat(self, req: ChatRequest) -> ChatResult:
+    def _request(self, req: ChatRequest) -> tuple[dict, dict]:
         if req.temperature is not None and self._version >= "2026-10-21":
             raise ProviderError(
                 f"temperature is rejected by Anthropic API version {self._version}; omit it",
@@ -47,6 +55,10 @@ class AnthropicProvider:
         body.update(self.cfg.extra_body)
         headers = {"x-api-key": self._api_key or "", "anthropic-version": self._version,
                    "content-type": "application/json"}
+        return body, headers
+
+    async def chat(self, req: ChatRequest) -> ChatResult:
+        body, headers = self._request(req)
         try:
             r = await self._client.post(f"{self._base}/v1/messages", json=body, headers=headers)
         except httpx.HTTPError as exc:
@@ -56,6 +68,49 @@ class AnthropicProvider:
         try:
             return self._parse(r.json(), req)
         except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise bad_response(exc) from exc
+
+    async def stream(self, req: ChatRequest) -> AsyncIterator[Chunk | ChatResult]:
+        body, headers = self._request(req)
+        body["stream"] = True
+        message: dict = {"model": req.model, "usage": {}}
+        parts: list[str] = []
+        stopped = False
+        try:
+            async with self._client.stream("POST", f"{self._base}/v1/messages", json=body, headers=headers) as r:
+                if r.status_code >= 400:
+                    await r.aread()
+                    raise error_from_response(r)
+                async for event, data in sse_events(r):
+                    if not isinstance(data, dict):
+                        raise bad_response(ValueError(f"unexpected stream data {data!r:.100}"))
+                    kind = data.get("type", event)
+                    if kind == "error":
+                        raise error_from_stream(data.get("error") or {})
+                    if kind == "message_start":
+                        message = data["message"]
+                        message["usage"] = dict(message.get("usage") or {})
+                    elif kind == "content_block_delta":
+                        delta = data.get("delta") or {}
+                        if delta.get("type") == "text_delta" and delta.get("text"):
+                            parts.append(delta["text"])
+                            yield Chunk(delta["text"])
+                        elif delta.get("type") == "thinking_delta" and delta.get("thinking"):
+                            yield Chunk(delta["thinking"], reasoning=True)
+                    elif kind == "message_delta":
+                        message["stop_reason"] = (data.get("delta") or {}).get("stop_reason")
+                        message["usage"].update(data.get("usage") or {})  # cumulative counts
+                    elif kind == "message_stop":
+                        stopped = True
+                        break
+        except httpx.HTTPError as exc:
+            raise error_from_exception(exc) from exc
+        if not stopped:
+            raise stream_cut()
+        message["content"] = [{"type": "text", "text": "".join(parts)}]
+        try:
+            yield self._parse(message, req)
+        except (ValueError, KeyError, TypeError) as exc:
             raise bad_response(exc) from exc
 
     @staticmethod
