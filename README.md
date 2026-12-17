@@ -210,7 +210,9 @@ the exact-hit rate, is the baseline for semantic hits. It rests on 24 pairs, so 
 hand-written alerts (tenant spend, kill switch left on, breaker stuck open) and `promtool` unit tests.
 One layer is vendor-neutral, built only on OpenTelemetry GenAI metrics; the other uses this gateway's own.
 `make slo` regenerates the rules, `make slo-check` validates them and runs the tests, and the compose
-stack's Prometheus loads them. Details in [slo/README.md](slo/README.md).
+stack's Prometheus loads them. Every alert links to a runbook in [slo/runbooks/](slo/runbooks/README.md):
+what it means, what to check, likely causes and the kill switch or config change that fixes each.
+Details in [slo/README.md](slo/README.md).
 
 ## Layout
 
@@ -219,7 +221,7 @@ gateway/   api, router, providers (openai_compat, anthropic, mock), telemetry, c
            reliability/ (retries, breakers, failover), control/ (budgets, kill switches), cache/ (answer cache)
 evals/     tasks/ (generator + family_a.jsonl), runner/ (checks, stats, run, report, cli), cache/ (red-team set)
 deploy/    Dockerfile, compose, collector, prometheus, grafana datasources
-slo/       SLO specs, generated rules, ops alerts, promtool tests
+slo/       SLO specs, generated rules, ops alerts, promtool tests, runbooks
 agents/ chaos/   week 4 stubs      teardown/   what-broke.md
 ```
 
@@ -254,4 +256,4 @@ agents/ chaos/   week 4 stubs      teardown/   what-broke.md
 | Week | Adds |
 |---|---|
 | 3 | Done: partitioned cache, skip rules, red-team set, shadow checks, streaming + time to first token. |
-| 4 | Done: SLO specs and burn-rate alerts. Next: runbooks, dashboards, chaos tests, reference agent, LiteLLM demo, teardown write-up. |
+| 4 | Done: SLO specs, burn-rate alerts and runbooks. Next: dashboards, chaos tests, reference agent, LiteLLM demo, teardown write-up. |
