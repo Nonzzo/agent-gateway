@@ -22,9 +22,8 @@ def test_small_only_header_routes_to_small_and_costs_less(client):
     assert small["gw"]["cost_usd"] < big["gw"]["cost_usd"]
 
 
-def test_bad_route_and_stream_rejected(client):
+def test_bad_route_rejected(client):
     assert client.post("/v1/chat/completions", json=BODY, headers={"x-gw-route": "nope"}).status_code == 400
-    assert client.post("/v1/chat/completions", json={**BODY, "stream": True}).status_code == 400
 
 
 def test_spans_carry_genai_and_gateway_attributes(client, span_exporter):

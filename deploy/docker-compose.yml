@@ -29,6 +29,8 @@ services:
   # First use: `make embeddings`, which also caps threads (see teardown/what-broke.md).
   embeddings:
     image: ollama/ollama:0.40.22
+    # Ollama unloads an idle model after 5 minutes, and the next lookup paid ~0.3 s to reload it.
+    environment: {OLLAMA_KEEP_ALIVE: "-1"}
     volumes: ["embedding-models:/root/.ollama"]
     ports: ["127.0.0.1:11434:11434"]
 

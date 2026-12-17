@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+from typing import AsyncIterator
+
 import httpx
 
 from .base import ProviderError
@@ -46,3 +49,50 @@ def error_from_exception(exc: Exception) -> ProviderError:
     if isinstance(exc, httpx.TimeoutException):
         return ProviderError(f"timeout: {exc!r}", retryable=True, error_type="timeout")
     return ProviderError(f"transport error: {exc!r}", retryable=True, error_type="connection_error")
+
+
+def stream_cut(detail: str = "the stream ended before the provider said it was done") -> ProviderError:
+    return ProviderError(detail, retryable=True, error_type="connection_error")
+
+
+async def sse_events(r: httpx.Response) -> AsyncIterator[tuple[str, dict | str]]:
+    """(event, data) per server-sent event. data is parsed JSON, or the raw text (e.g. "[DONE]").
+    Comment lines (": keep-alive") are skipped. Raises ProviderError for transport errors and bad JSON."""
+    event, data = "message", []
+    try:
+        async for line in r.aiter_lines():
+            if line == "":
+                if data:
+                    yield event, _decode("\n".join(data))
+                event, data = "message", []
+            elif line.startswith(":"):
+                continue
+            elif line.startswith("event:"):
+                event = line[6:].strip()
+            elif line.startswith("data:"):
+                data.append(line[5:].removeprefix(" "))
+        if data:
+            yield event, _decode("\n".join(data))
+    except httpx.HTTPError as exc:
+        raise error_from_exception(exc) from exc
+
+
+def _decode(text: str) -> dict | str:
+    if text == "[DONE]":
+        return text
+    try:
+        return json.loads(text)
+    except ValueError as exc:
+        raise bad_response(exc) from exc
+
+
+# Error types an API may send inside a stream after a 200, with the status they would otherwise have.
+STREAM_ERROR_STATUS = {"overloaded_error": 529, "rate_limit_error": 429, "api_error": 500, "timeout_error": 504,
+                       "authentication_error": 401, "permission_error": 403, "billing_error": 402,
+                       "invalid_request_error": 400, "not_found_error": 404, "request_too_large": 413}
+
+
+def error_from_stream(error: dict) -> ProviderError:
+    """An error event received mid-stream, mapped as if it had been the HTTP status."""
+    kind = str(error.get("type") or error.get("code") or "api_error")
+    return error_from_status(STREAM_ERROR_STATUS.get(kind, 500), f"in stream: {kind}: {error.get('message', '')}")

@@ -52,6 +52,7 @@ def summarize(records: list[dict], meta: dict) -> dict:
     successes = sum(1 for r in records if r["correct"])
     total_cost = sum(r.get("cost_usd") or 0.0 for r in records)
     lat = [r["latency_ms"] for r in records if r.get("latency_ms") is not None]
+    ttft = [r["ttft_ms"] for r in records if r.get("ttft_ms") is not None]
     lo, hi = bootstrap_ci(task_rates)
     return {
         **meta,
@@ -69,6 +70,8 @@ def summarize(records: list[dict], meta: dict) -> dict:
                      # failed rollouts still cost money, so they stay in the numerator
                      "per_success": total_cost / successes if successes else None},
         "latency_ms": {"p50": percentile(lat, 0.5), "p95": percentile(lat, 0.95)},
+        # streamed runs only: request arrival to first answer text, as the gateway measured it
+        "ttft_ms": {"p50": percentile(ttft, 0.5), "p95": percentile(ttft, 0.95)} if ttft else None,
         "tokens": {"input": sum(r.get("input_tokens") or 0 for r in records),
                    "cached_input": sum(r.get("cached_input_tokens") or 0 for r in records),
                    "output": sum(r.get("output_tokens") or 0 for r in records)},

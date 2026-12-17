@@ -37,7 +37,7 @@ def _failed(rec: dict, error: str) -> dict:
 
 async def run_one(client: httpx.AsyncClient, task: dict, rollout: int, *, route: str, label: str,
                   mock_oracle: bool, temperature: float | None, max_tokens: int | None,
-                  cache: bool = False) -> dict:
+                  cache: bool = False, stream: bool = False) -> dict:
     headers = {"x-gw-route": route, "x-gw-run-id": f"{label}/{task['id']}/{rollout}",
                "x-gw-task-id": task["id"], "x-gw-tenant": "eval"}
     if not cache:
@@ -57,11 +57,16 @@ async def run_one(client: httpx.AsyncClient, task: dict, rollout: int, *, route:
            "rollout": rollout, "route": route}
     t0 = time.perf_counter()
     try:
-        r = await client.post("/v1/chat/completions", json=body, headers=headers)
-        rec["client_latency_ms"] = (time.perf_counter() - t0) * 1000.0
-        if r.status_code != 200:
-            return _failed(rec, f"http {r.status_code}: {r.text[:200]}")
-        data = r.json()
+        if stream:
+            data, err = await _read_stream(client, body, headers, rec, t0)
+            if err:
+                return _failed(rec, err)
+        else:
+            r = await client.post("/v1/chat/completions", json=body, headers=headers)
+            rec["client_latency_ms"] = (time.perf_counter() - t0) * 1000.0
+            if r.status_code != 200:
+                return _failed(rec, f"http {r.status_code}: {r.text[:200]}")
+            data = r.json()
         content = data["choices"][0]["message"]["content"]
         gw = data.get("gw", {})
         res = run_check(task["check"], content)
@@ -74,10 +79,38 @@ async def run_one(client: httpx.AsyncClient, task: dict, rollout: int, *, route:
                    output_tokens=data["usage"]["completion_tokens"], trace_id=gw.get("trace_id"),
                    usage_reported=gw.get("usage_reported", True),
                    cached_input_tokens=gw.get("cached_input_tokens", 0), truncated=gw.get("truncated", False),
-                   error=None)
+                   ttft_ms=gw.get("ttft_ms"), error=None)
     except Exception as exc:  # noqa: BLE001 - transport/parse failures count as failed rollouts
         _failed(rec, repr(exc))
     return rec
+
+
+async def _read_stream(client: httpx.AsyncClient, body: dict, headers: dict, rec: dict,
+                       t0: float) -> tuple[dict, str | None]:
+    """Reads a streamed answer into the non-streamed shape. Also notes when the client saw the first text."""
+    parts: list[str] = []
+    final: dict = {}
+    async with client.stream("POST", "/v1/chat/completions", json={**body, "stream": True},
+                             headers=headers) as r:
+        if r.status_code != 200:
+            return {}, f"http {r.status_code}: {(await r.aread()).decode()[:200]}"
+        async for line in r.aiter_lines():
+            if not line.startswith("data: ") or line == "data: [DONE]":
+                continue
+            event = json.loads(line[6:])
+            if "error" in event:
+                return {}, f"stream error: {json.dumps(event['error'])[:200]}"
+            for choice in event.get("choices") or []:
+                if text := (choice.get("delta") or {}).get("content"):
+                    rec.setdefault("client_ttft_ms", (time.perf_counter() - t0) * 1000.0)
+                    parts.append(text)
+            if "gw" in event:
+                final = event
+    rec["client_latency_ms"] = (time.perf_counter() - t0) * 1000.0
+    if not final:
+        return {}, "stream ended without the final gw event"
+    return {"model": final.get("model"), "usage": final["usage"], "gw": final["gw"],
+            "choices": [{"message": {"content": "".join(parts)}}]}, None
 
 
 def make_client(*, inprocess: bool, config: str, base_url: str) -> httpx.AsyncClient:
@@ -104,7 +137,8 @@ async def run_eval(args) -> dict:
         async with sem:
             return await run_one(client, task, k, route=args.route, label=args.label,
                                  mock_oracle=args.mock_oracle, temperature=args.temperature,
-                                 max_tokens=args.max_tokens, cache=getattr(args, "cache", False))
+                                 max_tokens=args.max_tokens, cache=getattr(args, "cache", False),
+                                 stream=getattr(args, "stream", False))
 
     async with client:
         if not args.inprocess:  # fail fast instead of writing a results file full of ConnectErrors
