@@ -109,17 +109,19 @@ make up    # gateway + OTel Collector + Jaeger + Prometheus + Grafana (deploy/do
 ```
 
 Traces: `gateway.request` (root) -> `route.decide` -> `chat {model}` -> `verify` -> `chat {model}` if it
-escalates. Metrics: `gen_ai.client.token.usage`, `gen_ai.client.operation.duration`, `gw.requests` (one per
+escalates. Metrics: `gen_ai.client.inference.duration`, `gen_ai.client.inference.usage.input_tokens`,
+`.output_tokens` and `.cache_read.input_tokens`, `gw.requests` (one per
 client request), `gw.cost.usd`, `gw.escalations`, `gw.retries`, `gw.failovers`, `gw.breaker.state` (0 closed,
 1 half-open, 2 open), `gw.breaker.transitions`, `gw.budget.spent.usd`, `gw.budget.limit.usd`,
 `gw.switch.active`, and for streams `gen_ai.client.inference.time_to_first_chunk` and
 `gw.request.time_to_first_token` (see Streaming). Budget and switch refusals count as `gw.outcome="refused"`, not as errors. The Collector's Prometheus exporter
-adds unit/type suffixes; the resulting Prometheus series are `gen_ai_client_token_usage_*`,
-`gen_ai_client_operation_duration_seconds_*`, `gw_requests_total`, and `gw_cost_usd_total`.
+adds unit/type suffixes; the resulting Prometheus series include `gen_ai_client_inference_duration_seconds_*`,
+`gen_ai_client_inference_usage_input_tokens_total`, `gw_requests_total`, and `gw_cost_usd_total`.
 
 The OTel GenAI semantic conventions are still in Development status. Every `gen_ai.*` name lives in
 `gateway/telemetry/names.py`; re-verify them against the upstream repo before publishing and record
-the version here: **verified against: _(fill in)_**. Run/task ids go on spans only, never on metrics
+the version here: **verified against open-telemetry/semantic-conventions-genai `main` at e07e65d27b66
+(2026-12-16), checked 2026-12-17; none of the names used here is deprecated there**. Run/task ids go on spans only, never on metrics
 (cardinality); a test enforces this.
 
 ## Streaming

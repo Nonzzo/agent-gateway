@@ -13,12 +13,16 @@ GEN_AI_RESPONSE_MODEL = "gen_ai.response.model"
 GEN_AI_USAGE_INPUT_TOKENS = "gen_ai.usage.input_tokens"
 GEN_AI_USAGE_OUTPUT_TOKENS = "gen_ai.usage.output_tokens"
 GEN_AI_CONVERSATION_ID = "gen_ai.conversation.id"
-GEN_AI_TOKEN_TYPE = "gen_ai.token.type"
+GEN_AI_TOKEN_MODALITY = "gen_ai.token.modality"  # "text" for everything this gateway sends
 GEN_AI_RESPONSE_TIME_TO_FIRST_CHUNK = "gen_ai.response.time_to_first_chunk"  # span, seconds
 ERROR_TYPE = "error.type"
 
-METRIC_TOKEN_USAGE = "gen_ai.client.token.usage"
-METRIC_OPERATION_DURATION = "gen_ai.client.operation.duration"
+# Checked 2026-12-17 in open-telemetry/semantic-conventions-genai (status: Development). These replaced
+# gen_ai.client.operation.duration (now only for non-inference operations) and gen_ai.client.token.usage.
+METRIC_INFERENCE_DURATION = "gen_ai.client.inference.duration"
+METRIC_INPUT_TOKENS = "gen_ai.client.inference.usage.input_tokens"  # all prompt tokens, cached included
+METRIC_OUTPUT_TOKENS = "gen_ai.client.inference.usage.output_tokens"  # reasoning included
+METRIC_CACHE_READ_TOKENS = "gen_ai.client.inference.usage.cache_read.input_tokens"  # subset of input
 # Checked 2026-12-17 in open-telemetry/semantic-conventions-genai: from the start of the call (retries
 # included) to the first chunk carrying output, reasoning included. Streaming calls only.
 METRIC_TIME_TO_FIRST_CHUNK = "gen_ai.client.inference.time_to_first_chunk"
