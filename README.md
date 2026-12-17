@@ -50,6 +50,7 @@ breakers and spend. `PATCH /admin/switches` changes only the fields you send:
 | `disabled_providers` | Never call these. `routed` fails over; fixed routes get a 503 |
 | `force_tier` | Send all `routed` requests to one tier (`null` turns it off) |
 | `blocked_tenants` | Refuse these tenants |
+| `cache_off` | Serve nothing from the answer cache and store nothing in it |
 
 Spend and switches live in the SQLite file at `state_path`, so a restart can't reset them. Processes on one host
 share it; replicas on different hosts would each count their own spend.
@@ -120,12 +121,51 @@ The OTel GenAI semantic conventions are still in Development status. Every `gen_
 the version here: **verified against: _(fill in)_**. Run/task ids go on spans only, never on metrics
 (cardinality); a test enforces this.
 
+## Answer cache
+
+Off unless `cache: {enabled: true}` is in the config. Start the embedding service with
+`make embeddings EMBED_MODEL=nomic-embed-text` (Ollama in Docker, capped at 4 threads; see
+`teardown/what-broke.md`). Every response says what the cache did in `gw.cache`.
+
+- **Partitions.** An answer is reused only for the same tenant, `x-gw-tool-scope` header, route mode,
+  `response_format`, `max_tokens` and earlier messages (system prompt included). Only the last question may differ.
+- **Strictness.** `off`, `exact` (same text after folding case, spaces and end punctuation) or `semantic`
+  (a similar question, at `threshold`, that also passes the guard). Set it in `cache.strictness`, per tenant
+  (`cache: exact`) or per request (`x-gw-cache`). Each can only make it stricter.
+- **Guard.** Embeddings miss changed specifics: "How much does Ada owe Chidi?" and "How much does Chidi owe
+  Ada?" score 0.99. `gateway/cache/guard.py` rejects a match when numbers, IDs, names, their order, negation,
+  opposites, environments, units, formats or a single content word differ.
+- **Skipped both ways:** requests that ask for an action (they start with a verb such as delete, send or
+  deploy), time-sensitive questions (today, latest, weather...), `temperature` above 0, and turns that don't
+  end with a user message. The patterns are config.
+- **Stored only if usable:** not cut off, not empty, and valid JSON when `response_format` asks for it.
+- **Kept in memory:** a restart empties it, `DELETE /admin/cache` clears it, and the `cache_off` switch stops it.
+- **Metrics:** `gw.cache.lookups` (by result and reason) and `gw.cache.saved.usd` (what hits cost when first
+  answered). Hits count in `gw.requests` with `tier="cache"`.
+- **Eval runs bypass it** (`x-gw-cache: off`) unless `--cache` is given, so the k rollouts stay independent.
+
+Measured on the dev split of `evals/cache/pairs.yaml` (handwritten traps and rewordings):
+
+```
+python -m evals.cache.measure --model nomic-embed-text-t4 --split dev
+```
+
+| Dev split, nomic-embed-text, threshold 0.92 | False hits on 40 traps | Hits on 24 rewordings |
+|---|---|---|
+| Similarity alone | 45.0% | 66.7% |
+| Similarity and guard | 2.5% | 58.3% |
+
+all-minilm and bge-m3 do the same with the guard (2.5% false hits), keeping 50% of rewordings at 0.92.
+nomic-embed-text keeps the most and takes about 20 ms per lookup. The traps are deliberately hard and I wrote
+both them and the guard's rules, so these rates compare designs; they don't predict real traffic.
+The one trap left on dev is "API gateway depends on auth service" vs the reverse: no rule here sees it.
+
 ## Layout
 
 ```
 gateway/   api, router, providers (openai_compat, anthropic, mock), telemetry, cost, config
-           reliability/ (retries, breakers, failover), control/ (budgets, kill switches), cache/ (week 3 stub)
-evals/     tasks/ (generator + family_a.jsonl), runner/ (checks, stats, run, report, cli)
+           reliability/ (retries, breakers, failover), control/ (budgets, kill switches), cache/ (answer cache)
+evals/     tasks/ (generator + family_a.jsonl), runner/ (checks, stats, run, report, cli), cache/ (red-team set)
 deploy/    Dockerfile, compose, collector, prometheus, grafana datasources
 agents/ slo/ chaos/   week 4 stubs      teardown/   what-broke.md template
 ```
@@ -160,5 +200,5 @@ agents/ slo/ chaos/   week 4 stubs      teardown/   what-broke.md template
 
 | Week | Adds |
 |---|---|
-| 3 | Partitioned semantic cache, bypass rules, cache red-team set, shadow verification, streaming + TTFT. |
+| 3 | Done: partitioned cache, skip rules, red-team set. Next: shadow verification, streaming + TTFT. |
 | 4 | SLO specs and burn-rate alerts, dashboards, runbooks, chaos tests, teardown write-up. |

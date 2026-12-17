@@ -25,6 +25,13 @@ services:
       COLLECTOR_OTLP_ENABLED: "true"
     ports: ["16686:16686"]
 
+  # Local embeddings for the semantic cache, behind an OpenAI-style /v1/embeddings. About 2.6 GB.
+  # First use: `make embeddings`, which also caps threads (see teardown/what-broke.md).
+  embeddings:
+    image: ollama/ollama:0.40.22
+    volumes: ["embedding-models:/root/.ollama"]
+    ports: ["127.0.0.1:11434:11434"]
+
   prometheus:
     image: prom/prometheus:v2.53.0
     volumes: ["./prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
@@ -39,3 +46,6 @@ services:
     volumes: ["./grafana/provisioning:/etc/grafana/provisioning:ro"]
     ports: ["3000:3000"]
     depends_on: [prometheus, jaeger]
+
+volumes:
+  embedding-models:

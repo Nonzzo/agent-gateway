@@ -2,7 +2,8 @@
 
 Fixed-tier routes (baselines) plus the heuristic router with escalation on failed verification.
 Retries and breakers apply to every route; failover only to `routed`, because a control group that
-silently switches models is no longer a control. No cache or streaming yet.
+silently switches models is no longer a control. An optional answer cache sits in front of routing
+(gateway/cache). No streaming yet.
 The response carries an extra "gw" block (tier, cost, latency, trace id) so the eval
 harness can account for cost without scraping telemetry.
 """
@@ -19,7 +20,8 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from opentelemetry.trace import SpanKind
 from pydantic import BaseModel, Field
 
-from ..config import GatewayConfig, load_config
+from ..cache import AnswerCache, Embedder, Lookup, bypass_reason, partition_key, stricter
+from ..config import STRICTNESS_ORDER, GatewayConfig, load_config
 from ..control import BudgetLedger, Store, Switches, SwitchUpdate, seconds_to_utc_midnight
 from ..providers import ChatRequest, Provider, ProviderError
 from ..providers.factory import build_providers
@@ -51,8 +53,33 @@ def _http_status(err: ProviderError) -> int:
             "circuit_open": 503, "provider_disabled": 503}.get(err.error_type, 502)
 
 
+def _completion(content: str, model: str, finish_reason: str | None, prompt_tokens: int,
+                completion_tokens: int, gw: dict) -> dict:
+    return {
+        "id": f"chatcmpl-gw-{uuid.uuid4().hex[:12]}",
+        "object": "chat.completion",
+        "created": int(time.time()),
+        "model": model,
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": content},
+                     "finish_reason": finish_reason}],
+        "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens,
+                  "total_tokens": prompt_tokens + completion_tokens},
+        "gw": gw,
+    }
+
+
+def _build_cache(cfg: GatewayConfig, embedder: Embedder | None) -> AnswerCache | None:
+    if not cfg.cache.enabled:
+        return None
+    if embedder is None and cfg.cache.strictness == "semantic":
+        key_env = cfg.cache.embeddings_api_key_env
+        embedder = Embedder(cfg.cache.embeddings_base_url, cfg.cache.embeddings_model,
+                            os.environ.get(key_env) if key_env else None, cfg.cache.embeddings_timeout_s)
+    return AnswerCache(cfg.cache, embedder)
+
+
 def create_app(cfg: GatewayConfig | None = None, telemetry: Telemetry | None = None,
-               providers: dict[str, Provider] | None = None) -> FastAPI:
+               providers: dict[str, Provider] | None = None, embedder: Embedder | None = None) -> FastAPI:
     cfg = cfg or load_config()
     tel = telemetry or Telemetry()
     providers = providers or build_providers(cfg)
@@ -61,6 +88,7 @@ def create_app(cfg: GatewayConfig | None = None, telemetry: Telemetry | None = N
     switches = Switches(cfg, store)
     caller = TierCaller(cfg, providers, tel, ledger, switches)
     tel.watch_control(ledger, switches, cfg.tenants, reachable_routes(list(cfg.tiers)))
+    cache = _build_cache(cfg, embedder)
     app = FastAPI(title="agent-gateway")
 
     @app.get("/healthz")
@@ -78,7 +106,14 @@ def create_app(cfg: GatewayConfig | None = None, telemetry: Telemetry | None = N
     async def admin_status():
         return {"switches": switches.state, "breakers": {p: b.state for p, b in caller.breakers.items()},
                 "budgets": {t: {"spent_usd": ledger.spent(t), "limit_usd": ledger.limit(t),
-                                "status": ledger.status(t)} for t in cfg.tenants}}
+                                "status": ledger.status(t)} for t in cfg.tenants},
+                "cache": {"enabled": cache is not None, "entries": len(cache) if cache else 0}}
+
+    @app.delete("/admin/cache", dependencies=[Depends(require_admin)])
+    async def admin_clear_cache():
+        removed = cache.clear() if cache else 0
+        log.warning("answer cache cleared: %d entries", removed)
+        return {"removed": removed}
 
     @app.patch("/admin/switches", dependencies=[Depends(require_admin)])
     async def admin_switches(change: SwitchUpdate):
@@ -122,6 +157,8 @@ def create_app(cfg: GatewayConfig | None = None, telemetry: Telemetry | None = N
         x_gw_task_id: str | None = Header(default=None),
         x_gw_tenant: str | None = Header(default=None),
         x_gw_mock_oracle: str | None = Header(default=None),
+        x_gw_cache: str | None = Header(default=None),
+        x_gw_tool_scope: str | None = Header(default=None),
     ):
         if body.stream:
             raise HTTPException(400, "streaming is not supported yet (TTFT tracking lands in week 3)")
@@ -134,6 +171,8 @@ def create_app(cfg: GatewayConfig | None = None, telemetry: Telemetry | None = N
             policy = policy_for_mode(mode, cfg.router)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+        if x_gw_cache is not None and x_gw_cache not in STRICTNESS_ORDER:
+            raise HTTPException(400, f"x-gw-cache must be one of {list(STRICTNESS_ORDER)}")
         metadata: dict = {}
         if x_gw_mock_oracle:
             try:
@@ -155,6 +194,48 @@ def create_app(cfg: GatewayConfig | None = None, telemetry: Telemetry | None = N
                 root.set_attribute(n.ERROR_TYPE, refused.detail["error_type"])
                 tel.record_refused(tenant=tenant, route_mode=mode)
                 raise refused
+
+            partition, lookup, cache_info = None, Lookup(), {"status": "off"}
+            if cache is not None and not switches.state.cache_off:
+                tenant_level = cfg.tenants[tenant].cache if tenant in cfg.tenants else None
+                level = stricter(cfg.cache.strictness, tenant_level, x_gw_cache)
+                with tel.tracer.start_as_current_span("cache.lookup") as span:
+                    if level == "off":
+                        cache_info = {"status": "off"}
+                    elif why := bypass_reason(cfg.cache, messages, body.temperature):
+                        cache_info = {"status": "bypass", "reason": why}
+                    else:
+                        partition = partition_key(tenant=tenant, tool_scope=x_gw_tool_scope or "",
+                                                  route_mode=mode, context=messages[:-1],
+                                                  response_format=body.response_format, max_tokens=body.max_tokens)
+                        lookup = await cache.lookup(partition, messages[-1]["content"], level)
+                        cache_info = ({"status": "hit", "reason": lookup.match} if lookup.entry
+                                      else {"status": "miss", "reason": lookup.miss_reason})
+                        cache_info["similarity"] = lookup.similarity
+                    span.set_attribute(n.GW_CACHE_RESULT, cache_info["status"])
+                    if reason := cache_info.get("reason"):
+                        span.set_attribute(n.GW_CACHE_REASON, reason)
+                    if lookup.similarity is not None:
+                        span.set_attribute(n.GW_CACHE_SIMILARITY, lookup.similarity)
+                root.set_attribute(n.GW_CACHE_RESULT, cache_info["status"])
+                if cache_info["status"] != "off":
+                    tel.record_cache(tenant=tenant, result=cache_info["status"], reason=cache_info["reason"],
+                                     saved_usd=lookup.entry.answer["cost_usd"] if lookup.entry else 0.0)
+
+            if lookup.entry:
+                answer = lookup.entry.answer
+                cache_info.update(age_s=round(time.monotonic() - lookup.entry.created, 1),
+                                  saved_usd=answer["cost_usd"], answered_by=answer["tier"])
+                root.set_attribute(n.GW_ROUTE_TIER, "cache")
+                root.set_attribute(n.GW_COST_USD, 0.0)
+                tel.record_request(tier="cache", tenant=tenant, route_mode=mode)
+                gw = {"tier": "cache", "route_mode": mode, "route_reason": f"cache:{lookup.match}",
+                      "attempts": [], "escalation_reason": None, "retries": 0, "failover_from": None,
+                      "failover_reason": None, "cost_usd": 0.0,
+                      "latency_ms": (time.perf_counter() - started) * 1000.0, "trace_id": trace_id,
+                      "run_id": run_id, "usage_reported": True, "cached_input_tokens": 0,
+                      "peak_pricing": False, "truncated": False, "cache": cache_info}
+                return _completion(answer["content"], answer["model"], answer["finish_reason"], 0, 0, gw)
 
             with tel.tracer.start_as_current_span("route.decide") as span:
                 decision = override(mode, tenant) or policy.decide(RouteContext(tenant=tenant, run_id=run_id, messages=messages))
@@ -204,26 +285,24 @@ def create_app(cfg: GatewayConfig | None = None, telemetry: Telemetry | None = N
             root.set_attribute(n.GW_COST_USD, cost)
             tel.record_request(tier=final.tier, tenant=tenant, route_mode=mode, usage_reported=usage_reported,
                                escalation_reason=escalation_reason)
+            # Store only answers the client could use; a cut-off or malformed one would be served again.
+            if partition is not None and verify(final.result, body.response_format) is None:
+                cache.put(partition, messages[-1]["content"], lookup.vector,
+                          {"content": final.result.content, "model": final.result.model, "tier": final.tier,
+                           "finish_reason": final.result.finish_reason, "cost_usd": cost})
+                cache_info["stored"] = True
 
-        return {
-            "id": f"chatcmpl-gw-{uuid.uuid4().hex[:12]}",
-            "object": "chat.completion",
-            "created": int(time.time()),
-            "model": final.result.model,
-            "choices": [{"index": 0, "message": {"role": "assistant", "content": final.result.content},
-                         "finish_reason": final.result.finish_reason}],
-            "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens,
-                      "total_tokens": prompt_tokens + completion_tokens},
-            "gw": {"tier": final.tier, "route_mode": mode, "route_reason": decision.reason,
-                   "attempts": [a.tier for a in attempts], "escalation_reason": escalation_reason,
-                   "retries": sum(a.retries for a in attempts),
-                   "failover_from": next((a.failover_from for a in attempts if a.failover_from), None),
-                   "failover_reason": next((a.failover_reason for a in attempts if a.failover_reason), None),
-                   "cost_usd": cost, "latency_ms": latency_s * 1000.0, "trace_id": trace_id,
-                   "run_id": run_id, "usage_reported": usage_reported,
-                   "cached_input_tokens": sum(a.result.cached_input_tokens for a in attempts),
-                   "peak_pricing": any(a.peak_pricing for a in attempts),
-                   "truncated": final.result.truncated},
-        }
+        gw = {"tier": final.tier, "route_mode": mode, "route_reason": decision.reason,
+              "attempts": [a.tier for a in attempts], "escalation_reason": escalation_reason,
+              "retries": sum(a.retries for a in attempts),
+              "failover_from": next((a.failover_from for a in attempts if a.failover_from), None),
+              "failover_reason": next((a.failover_reason for a in attempts if a.failover_reason), None),
+              "cost_usd": cost, "latency_ms": latency_s * 1000.0, "trace_id": trace_id,
+              "run_id": run_id, "usage_reported": usage_reported,
+              "cached_input_tokens": sum(a.result.cached_input_tokens for a in attempts),
+              "peak_pricing": any(a.peak_pricing for a in attempts),
+              "truncated": final.result.truncated, "cache": cache_info}
+        return _completion(final.result.content, final.result.model, final.result.finish_reason,
+                           prompt_tokens, completion_tokens, gw)
 
     return app

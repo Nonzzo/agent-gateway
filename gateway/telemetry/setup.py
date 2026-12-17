@@ -68,6 +68,10 @@ class Telemetry:
                                                description="Calls moved to another tier's provider")
         self._breaker_transitions = meter.create_counter(n.METRIC_BREAKER_TRANSITIONS, unit="{transition}",
                                                          description="Circuit breaker state changes")
+        self._cache_lookups = meter.create_counter(n.METRIC_CACHE_LOOKUPS, unit="{request}",
+                                                   description="Answer cache lookups by result")
+        self._cache_saved = meter.create_counter(n.METRIC_CACHE_SAVED, unit="{USD}",
+                                                 description="What cache hits cost when first answered")
         self._breakers: dict = {}
         meter.create_observable_gauge(n.METRIC_BREAKER_STATE, callbacks=[self._observe_breakers],
                                       description="0 closed, 1 half-open, 2 open")
@@ -93,6 +97,10 @@ class Telemetry:
             for mode in {m for m, _ in routes}:
                 self._requests.add(0, {n.GW_TIER: "none", n.GW_TENANT: tenant, n.GW_ROUTE_MODE: mode,
                                        n.GW_OUTCOME: "refused"})
+                self._requests.add(0, {n.GW_TIER: "cache", n.GW_TENANT: tenant, n.GW_ROUTE_MODE: mode,
+                                       n.GW_OUTCOME: "ok"})
+            for match in ("exact", "semantic"):
+                self._cache_lookups.add(0, {n.GW_TENANT: tenant, n.GW_CACHE_RESULT: "hit", n.GW_CACHE_REASON: match})
 
     def _observe_budget_limit(self, options) -> list[Observation]:
         return [Observation(limit, {n.GW_TENANT: t}) for t in self._tenants
@@ -159,6 +167,11 @@ class Telemetry:
             self._escalations.add(1, {n.GW_VERIFY_RESULT: escalation_reason, n.GW_TENANT: tenant})
         self._requests.add(1, {n.GW_TIER: tier, n.GW_TENANT: tenant, n.GW_ROUTE_MODE: route_mode,
                                n.GW_OUTCOME: outcome})
+
+    def record_cache(self, *, tenant: str, result: str, reason: str, saved_usd: float = 0.0) -> None:
+        self._cache_lookups.add(1, {n.GW_TENANT: tenant, n.GW_CACHE_RESULT: result, n.GW_CACHE_REASON: reason})
+        if saved_usd:
+            self._cache_saved.add(saved_usd, {n.GW_TENANT: tenant})
 
     def shutdown(self) -> None:
         self.tracer_provider.shutdown()

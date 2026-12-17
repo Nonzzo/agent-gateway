@@ -36,9 +36,12 @@ def _failed(rec: dict, error: str) -> dict:
 
 
 async def run_one(client: httpx.AsyncClient, task: dict, rollout: int, *, route: str, label: str,
-                  mock_oracle: bool, temperature: float | None, max_tokens: int | None) -> dict:
+                  mock_oracle: bool, temperature: float | None, max_tokens: int | None,
+                  cache: bool = False) -> dict:
     headers = {"x-gw-route": route, "x-gw-run-id": f"{label}/{task['id']}/{rollout}",
                "x-gw-task-id": task["id"], "x-gw-tenant": "eval"}
+    if not cache:
+        headers["x-gw-cache"] = "off"  # otherwise rollouts 2..k would be cache hits of rollout 1
     if mock_oracle:
         headers["x-gw-mock-oracle"] = _oracle_header(task, rollout)
     body: dict = {"messages": task["messages"]}
@@ -101,7 +104,7 @@ async def run_eval(args) -> dict:
         async with sem:
             return await run_one(client, task, k, route=args.route, label=args.label,
                                  mock_oracle=args.mock_oracle, temperature=args.temperature,
-                                 max_tokens=args.max_tokens)
+                                 max_tokens=args.max_tokens, cache=getattr(args, "cache", False))
 
     async with client:
         if not args.inprocess:  # fail fast instead of writing a results file full of ConnectErrors

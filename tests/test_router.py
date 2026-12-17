@@ -119,7 +119,7 @@ def test_route_to_unconfigured_tier_is_400(cfg, telemetry):
 def test_router_config_is_validated(cfg):
     with pytest.raises(ValidationError, match="not configured"):
         GatewayConfig(tiers=cfg.tiers, router={"strong_tier": "nope"})
-    with pytest.raises(ValidationError, match="bad calculation pattern"):
+    with pytest.raises(ValidationError, match="bad pattern"):
         RouterConfig(calculation_patterns=["("])
 
 
