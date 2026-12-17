@@ -72,6 +72,8 @@ class Telemetry:
                                                    description="Answer cache lookups by result")
         self._cache_saved = meter.create_counter(n.METRIC_CACHE_SAVED, unit="{USD}",
                                                  description="What cache hits cost when first answered")
+        self._cache_shadow = meter.create_counter(n.METRIC_CACHE_SHADOW, unit="{check}",
+                                                  description="Cache hits re-asked and compared, by result")
         self._breakers: dict = {}
         meter.create_observable_gauge(n.METRIC_BREAKER_STATE, callbacks=[self._observe_breakers],
                                       description="0 closed, 1 half-open, 2 open")
@@ -101,6 +103,9 @@ class Telemetry:
                                        n.GW_OUTCOME: "ok"})
             for match in ("exact", "semantic"):
                 self._cache_lookups.add(0, {n.GW_TENANT: tenant, n.GW_CACHE_RESULT: "hit", n.GW_CACHE_REASON: match})
+                for result in ("agree", "disagree"):
+                    self._cache_shadow.add(0, {n.GW_TENANT: tenant, n.GW_CACHE_REASON: match,
+                                               n.GW_SHADOW_RESULT: result})
 
     def _observe_budget_limit(self, options) -> list[Observation]:
         return [Observation(limit, {n.GW_TENANT: t}) for t in self._tenants
@@ -172,6 +177,9 @@ class Telemetry:
         self._cache_lookups.add(1, {n.GW_TENANT: tenant, n.GW_CACHE_RESULT: result, n.GW_CACHE_REASON: reason})
         if saved_usd:
             self._cache_saved.add(saved_usd, {n.GW_TENANT: tenant})
+
+    def record_shadow(self, *, tenant: str, match: str, result: str) -> None:
+        self._cache_shadow.add(1, {n.GW_TENANT: tenant, n.GW_CACHE_REASON: match, n.GW_SHADOW_RESULT: result})
 
     def shutdown(self) -> None:
         self.tracer_provider.shutdown()

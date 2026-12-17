@@ -16,6 +16,10 @@ cache:                                   # answer cache; see README "Answer cach
   embeddings_model: nomic-embed-text-t4  # make embeddings EMBED_MODEL=nomic-embed-text
   threshold: 0.92                        # chosen on the dev split of evals/cache/pairs.yaml
   ttl_s: 3600
+  shadow:                                # re-ask the model for sampled hits and compare the answers
+    sample_rate: 0.05
+    answer_threshold: 0.85               # set with python -m evals.cache.shadow_calibrate
+    daily_budget_usd: 0.10               # charged to "cache-shadow", never to the tenant
 tenants:                                 # any other x-gw-tenant is refused
   default: {daily_budget_usd: 1.00, degrade_at: 0.8}   # requests without the header
   eval: {daily_budget_usd: 1.00}         # the eval runner; no degrade_at, so runs stay comparable

@@ -16,11 +16,11 @@ import os
 import time
 import uuid
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException
 from opentelemetry.trace import SpanKind
 from pydantic import BaseModel, Field
 
-from ..cache import AnswerCache, Embedder, Lookup, bypass_reason, partition_key, stricter
+from ..cache import AnswerCache, Embedder, Lookup, ShadowChecker, bypass_reason, partition_key, stricter
 from ..config import STRICTNESS_ORDER, GatewayConfig, load_config
 from ..control import BudgetLedger, Store, Switches, SwitchUpdate, seconds_to_utc_midnight
 from ..providers import ChatRequest, Provider, ProviderError
@@ -68,14 +68,10 @@ def _completion(content: str, model: str, finish_reason: str | None, prompt_toke
     }
 
 
-def _build_cache(cfg: GatewayConfig, embedder: Embedder | None) -> AnswerCache | None:
-    if not cfg.cache.enabled:
-        return None
-    if embedder is None and cfg.cache.strictness == "semantic":
-        key_env = cfg.cache.embeddings_api_key_env
-        embedder = Embedder(cfg.cache.embeddings_base_url, cfg.cache.embeddings_model,
-                            os.environ.get(key_env) if key_env else None, cfg.cache.embeddings_timeout_s)
-    return AnswerCache(cfg.cache, embedder)
+def _build_embedder(cfg: GatewayConfig, timeout_s: float) -> Embedder:
+    key_env = cfg.cache.embeddings_api_key_env
+    return Embedder(cfg.cache.embeddings_base_url, cfg.cache.embeddings_model,
+                    os.environ.get(key_env) if key_env else None, timeout_s)
 
 
 def create_app(cfg: GatewayConfig | None = None, telemetry: Telemetry | None = None,
@@ -88,7 +84,16 @@ def create_app(cfg: GatewayConfig | None = None, telemetry: Telemetry | None = N
     switches = Switches(cfg, store)
     caller = TierCaller(cfg, providers, tel, ledger, switches)
     tel.watch_control(ledger, switches, cfg.tenants, reachable_routes(list(cfg.tiers)))
-    cache = _build_cache(cfg, embedder)
+    cache, shadow = None, None
+    if cfg.cache.enabled:
+        lookup_embedder = embedder
+        if lookup_embedder is None and cfg.cache.strictness == "semantic":
+            lookup_embedder = _build_embedder(cfg, cfg.cache.embeddings_timeout_s)
+        cache = AnswerCache(cfg.cache, lookup_embedder)
+        if cfg.cache.shadow.sample_rate > 0:
+            # Answers are longer than questions and no client is waiting, so allow more time.
+            shadow = ShadowChecker(cfg.cache.shadow, caller, embedder or _build_embedder(cfg, 15.0),
+                                   ledger, switches, tel)
     app = FastAPI(title="agent-gateway")
 
     @app.get("/healthz")
@@ -108,6 +113,11 @@ def create_app(cfg: GatewayConfig | None = None, telemetry: Telemetry | None = N
                 "budgets": {t: {"spent_usd": ledger.spent(t), "limit_usd": ledger.limit(t),
                                 "status": ledger.status(t)} for t in cfg.tenants},
                 "cache": {"enabled": cache is not None, "entries": len(cache) if cache else 0}}
+
+    @app.get("/admin/cache/shadow", dependencies=[Depends(require_admin)])
+    async def admin_shadow():
+        """Shadow-check results since start, and the latest disagreements with both answers."""
+        return shadow.summary() if shadow else {"enabled": False}
 
     @app.delete("/admin/cache", dependencies=[Depends(require_admin)])
     async def admin_clear_cache():
@@ -152,6 +162,7 @@ def create_app(cfg: GatewayConfig | None = None, telemetry: Telemetry | None = N
     @app.post("/v1/chat/completions")
     async def chat_completions(
         body: ChatCompletionRequest,
+        background: BackgroundTasks,
         x_gw_route: str | None = Header(default=None),
         x_gw_run_id: str | None = Header(default=None),
         x_gw_task_id: str | None = Header(default=None),
@@ -229,6 +240,13 @@ def create_app(cfg: GatewayConfig | None = None, telemetry: Telemetry | None = N
                 root.set_attribute(n.GW_ROUTE_TIER, "cache")
                 root.set_attribute(n.GW_COST_USD, 0.0)
                 tel.record_request(tier="cache", tenant=tenant, route_mode=mode)
+                if shadow is not None and shadow.sample():
+                    cache_info["shadow_check"] = True
+                    background.add_task(shadow.check, tenant=tenant, match=lookup.match,
+                                        prompt_similarity=lookup.similarity, entry=lookup.entry,
+                                        messages=messages, max_tokens=body.max_tokens,
+                                        response_format=body.response_format, trace_id=trace_id,
+                                        request_span=root.get_span_context())
                 gw = {"tier": "cache", "route_mode": mode, "route_reason": f"cache:{lookup.match}",
                       "attempts": [], "escalation_reason": None, "retries": 0, "failover_from": None,
                       "failover_reason": None, "cost_usd": 0.0,

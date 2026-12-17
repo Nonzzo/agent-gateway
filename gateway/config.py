@@ -133,6 +133,15 @@ Strictness = Literal["off", "exact", "semantic"]
 STRICTNESS_ORDER = ("off", "exact", "semantic")  # least to most lenient
 
 
+class ShadowConfig(BaseModel):
+    """Re-ask the model for a sample of cache hits and compare (gateway/cache/shadow.py)."""
+    sample_rate: float = Field(0.05, ge=0, le=1)  # share of hits checked; 0 turns checks off
+    # Answer similarity counted as agreeing. Measured with python -m evals.cache.shadow_calibrate (dev).
+    answer_threshold: float = Field(0.85, gt=0, le=1)
+    daily_budget_usd: float = Field(0.10, ge=0)  # UTC day; no checks start once it is spent
+    keep: int = Field(50, ge=1)  # disagreements kept for GET /admin/cache/shadow
+
+
 class CacheConfig(BaseModel):
     """Answer cache. Off unless enabled. Chosen on the dev split of evals/cache/pairs.yaml."""
     enabled: bool = False
@@ -146,6 +155,7 @@ class CacheConfig(BaseModel):
     threshold: float = Field(0.92, gt=0, le=1)
     ttl_s: float = Field(3600, gt=0)
     max_entries: int = Field(10_000, ge=1)  # across all partitions; the oldest go first
+    shadow: ShadowConfig = ShadowConfig()
     # Matched against the last user message, ignoring case. A match skips the cache both ways.
     time_sensitive_patterns: list[str] = [
         r"\b(today|tonight|tomorrow|yesterday|now|currently|current|latest|recent|recently|so far|"
