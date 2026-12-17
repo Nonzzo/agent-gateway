@@ -130,6 +130,7 @@ def test_store_evicts_oldest_and_survives_embedding_failure():
 @pytest.fixture
 def cached(cfg, telemetry, monkeypatch):
     cfg.cache.enabled = True
+    cfg.cache.shadow.sample_rate = 0  # sampling is random; shadow tests set it to 1
     cfg.tenants = {"acme": TenantConfig(), "beta": TenantConfig(), "strict": TenantConfig(cache="exact")}
     monkeypatch.setenv("GW_ADMIN_TOKEN", "t")
     emb = FakeEmbedder({"password": [1.0, 0.0]})
@@ -217,3 +218,97 @@ def test_cache_metrics(cached, metric_reader):
 def test_cache_off_by_default(client):
     r = client.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "hi"}]})
     assert r.json()["gw"]["cache"] == {"status": "off"}
+
+
+# --- shadow checks ---
+
+from gateway.cache import compare_answers  # noqa: E402
+from gateway.providers import ChatResult  # noqa: E402
+
+
+@pytest.mark.parametrize("cached,fresh,result,how", [
+    ("Paris.", "paris", "agree", "identical"),
+    ('{"total": 5}', '```json\n{"total": 5}\n```', "agree", "json"),
+    ('{"total": 5}', '{"total": 6}', "disagree", "json"),
+    ("alpha answer", "alpha again", "agree", "similar"),
+    ("alpha answer", "beta answer", "disagree", "different"),
+])
+def test_compare_answers(cached, fresh, result, how):
+    emb = FakeEmbedder({"alpha": [1.0, 0.0], "beta": [0.0, 1.0]})
+    verdict = _run(compare_answers(cached, fresh, emb, 0.85))
+    assert (verdict.result, verdict.how) == (result, how)
+
+
+def test_compare_answers_without_embeddings_is_an_error_not_a_verdict():
+    assert _run(compare_answers("a b", "c d", FakeEmbedder(fail=True), 0.85)).result == "error"
+    assert _run(compare_answers("a b", "c d", None, 0.85)).how == "no_embedder"
+
+
+class Scripted:
+    """Answers from a list, one per call, then repeats the last."""
+    name = "scripted"
+
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.calls = 0
+
+    async def chat(self, req):
+        text = self.answers[min(self.calls, len(self.answers) - 1)]
+        self.calls += 1
+        return ChatResult(content=text, model="m", input_tokens=10, output_tokens=10, finish_reason="stop")
+
+    async def aclose(self):
+        return None
+
+
+@pytest.fixture
+def shadowed(cfg, telemetry, monkeypatch):
+    cfg.cache.enabled = True
+    cfg.cache.shadow.sample_rate = 1.0
+    cfg.tenants = {"acme": TenantConfig(daily_budget_usd=100)}
+    monkeypatch.setenv("GW_ADMIN_TOKEN", "t")
+    small = Scripted(["alpha: use the console", "beta: something else"])
+    emb = FakeEmbedder({"password": [1.0, 0.0], "alpha": [1.0, 0.0], "beta": [0.0, 1.0]})
+    client = TestClient(create_app(cfg, telemetry, providers={"small": small, "frontier": Scripted(["x"])},
+                                   embedder=emb))
+
+    def ask(text):
+        return client.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": text}]},
+                           headers={"x-gw-tenant": "acme", "x-gw-route": "small_only"})
+    client.ask, client.small = ask, small
+    return client
+
+
+def test_shadow_check_records_a_disagreement(shadowed, span_exporter):
+    auth = {"authorization": "Bearer t"}
+    shadowed.ask("How do I reset my password?")
+    hit = shadowed.ask("How can I reset my password?").json()
+    assert hit["gw"]["tier"] == "cache" and hit["gw"]["cache"]["shadow_check"] is True
+    assert hit["choices"][0]["message"]["content"] == "alpha: use the console"  # the client got the cached one
+    assert shadowed.small.calls == 2  # the shadow call ran after the response
+    report = shadowed.get("/admin/cache/shadow", headers=auth).json()
+    assert report["by_match"]["semantic"] == {"disagree": 1, "disagree_rate": 1.0}
+    assert report["in_progress"] == 0
+    (d,) = report["disagreements"]
+    assert (d["cached_answer"], d["fresh_answer"]) == ("alpha: use the console", "beta: something else")
+    assert d["prompt"] == "How can I reset my password?" and d["trace_id"] == hit["gw"]["trace_id"]
+    span = next(s for s in span_exporter.get_finished_spans() if s.name == "cache.shadow")
+    assert span.attributes["gw.shadow.result"] == "disagree" and span.links
+
+
+def test_shadow_cost_is_not_the_tenants_and_is_capped(shadowed, cfg):
+    auth = {"authorization": "Bearer t"}
+    shadowed.ask("How do I reset my password?")
+    spent = shadowed.get("/admin/status", headers=auth).json()["budgets"]["acme"]["spent_usd"]
+    shadowed.ask("How do I reset my password?")
+    report = shadowed.get("/admin/cache/shadow", headers=auth).json()
+    assert shadowed.get("/admin/status", headers=auth).json()["budgets"]["acme"]["spent_usd"] == spent
+    assert report["spent_today_usd"] > 0
+    cfg.cache.shadow.daily_budget_usd = report["spent_today_usd"]  # cap reached
+    assert "shadow_check" not in shadowed.ask("How do I reset my password?").json()["gw"]["cache"]
+
+
+def test_no_shadow_checks_when_sample_rate_is_zero(cached):
+    cached.ask()
+    assert "shadow_check" not in cached.ask().json()["gw"]["cache"]
+    assert cached.get("/admin/cache/shadow", headers={"authorization": "Bearer t"}).json() == {"enabled": False}

@@ -54,3 +54,11 @@ def test_curve():
     assert low == {"threshold": 0.5, "false_hit_rate": 2 / 3, "hit_rate": 1.0,
                    "guarded_false_hit_rate": 1 / 3, "guarded_hit_rate": 1.0}
     assert high["false_hit_rate"] == 1 / 3 and high["guarded_false_hit_rate"] == 0 and high["guarded_hit_rate"] == 1
+
+
+def test_shadow_calibration_flags():
+    from evals.cache.shadow_calibrate import flagged
+    assert not flagged({"how": "identical", "similarity": 1.0}, 0.9)
+    assert flagged({"how": "json", "similarity": None, "answer_a": "{}", "answer_b": '{"a": 1}'}, 0.9)
+    assert flagged({"how": "different", "similarity": 0.8}, 0.9)
+    assert not flagged({"how": "similar", "similarity": 0.95}, 0.9)

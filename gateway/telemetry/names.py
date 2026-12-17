@@ -42,6 +42,9 @@ GW_VERIFY_RESULT = "gw.verify.result"  # "ok" or the failure reason
 GW_CACHE_RESULT = "gw.cache.result"  # hit | miss | bypass | off
 GW_CACHE_REASON = "gw.cache.reason"  # exact/semantic for hits, else why not
 GW_CACHE_SIMILARITY = "gw.cache.similarity"  # span-only
+GW_SHADOW_RESULT = "gw.shadow.result"  # agree | disagree | unusable | error
+GW_SHADOW_HOW = "gw.shadow.how"  # span-only: identical | json | similar | different | error type
+GW_SHADOW_SIMILARITY = "gw.shadow.similarity"  # span-only: answer vs answer
 
 METRIC_REQUESTS = "gw.requests"
 METRIC_COST = "gw.cost.usd"
@@ -55,3 +58,4 @@ METRIC_SWITCH_ACTIVE = "gw.switch.active"
 METRIC_BREAKER_TRANSITIONS = "gw.breaker.transitions"
 METRIC_CACHE_LOOKUPS = "gw.cache.lookups"
 METRIC_CACHE_SAVED = "gw.cache.saved.usd"
+METRIC_CACHE_SHADOW = "gw.cache.shadow.checks"

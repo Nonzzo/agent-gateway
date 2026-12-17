@@ -95,3 +95,15 @@ Format per entry: date | what you expected | what happened | root cause | fix | 
 - **Fix:** reject when exactly one content word differs on each side. Dev traps let through fell from 4 to 2;
   one rewording ("owns" vs "is the owner of") is now missed. The case is a unit test.
 - **Detecting it in prod:** shadow checks of sampled hits (next): a wrong hit looks like a correct answer.
+
+## 2026-12-17 | Exact hits were the wrong baseline for shadow checks
+
+- **Expected:** exact hits show how much a model's answers vary by themselves, so semantic hits disagreeing
+  more often than exact hits would mean wrong hits.
+- **Happened:** on the dev red-team set, comparing answers flagged 1.6% of repeats of the same question but
+  12.5% of true rewordings, at threshold 0.85. Correct semantic hits would have looked like an alarm.
+- **Root cause:** a reworded question gets a more differently worded answer, mostly when the model says it
+  doesn't know. Comparing answers by embedding can't tell that apart from a different answer.
+- **Fix:** the baseline for semantic hits is the rewording rate (about 12.5%, from 24 pairs), stated in the
+  README. One check catches only 37.5% of wrong hits, so alerts must use the rate over many checks.
+- **Detecting it in prod:** calibrate on your own traffic: label a sample of shadow disagreements by hand.

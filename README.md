@@ -143,6 +143,12 @@ Off unless `cache: {enabled: true}` is in the config. Start the embedding servic
 - **Metrics:** `gw.cache.lookups` (by result and reason) and `gw.cache.saved.usd` (what hits cost when first
   answered). Hits count in `gw.requests` with `tier="cache"`.
 - **Eval runs bypass it** (`x-gw-cache: off`) unless `--cache` is given, so the k rollouts stay independent.
+- **Shadow checks.** After a sampled hit is served (`shadow.sample_rate`, default 5%), the gateway asks the
+  model that gave the cached answer again and compares the two answers: same text, equal JSON, or embedding
+  similarity at `shadow.answer_threshold`. Read the rate, not single checks (numbers below). Checks run after
+  the response, through the normal retries and breakers. They are charged to a `cache-shadow` ledger entry with
+  their own `shadow.daily_budget_usd`, never to the tenant. `GET /admin/cache/shadow` shows counts and the
+  latest disagreements with both answers; `gw.cache.shadow.checks` counts them by match and result.
 
 Measured on the dev split of `evals/cache/pairs.yaml` (handwritten traps and rewordings):
 
@@ -159,6 +165,20 @@ all-minilm and bge-m3 do the same with the guard (2.5% false hits), keeping 50% 
 nomic-embed-text keeps the most and takes about 20 ms per lookup. The traps are deliberately hard and I wrote
 both them and the guard's rules, so these rates compare designs; they don't predict real traffic.
 The one trap left on dev is "API gateway depends on auth service" vs the reverse: no rule here sees it.
+
+`python -m evals.cache.shadow_calibrate --split dev` measures whether comparing answers can tell the traps
+from rewordings and from the model's own variation, using real answers through a running gateway (cache off).
+With deepseek-flash (182 calls, $0.035) and nomic-embed-text:
+
+| Answer threshold | Flags the same question asked twice | Flags true rewordings | Flags traps |
+|---|---|---|---|
+| 0.80 | 1.6% | 4.2% | 12.5% |
+| **0.85 (default)** | 1.6% | 12.5% | 37.5% |
+| 0.90 | 10.9% | 37.5% | 60.0% |
+
+So one check misses most wrong hits, and the rate is the signal. Right hits on reworded questions are flagged
+about 12.5% of the time (mostly "I don't have enough information" answers worded differently), so that, not
+the exact-hit rate, is the baseline for semantic hits. It rests on 24 pairs, so treat it as rough.
 
 ## Layout
 
@@ -200,5 +220,5 @@ agents/ slo/ chaos/   week 4 stubs      teardown/   what-broke.md template
 
 | Week | Adds |
 |---|---|
-| 3 | Done: partitioned cache, skip rules, red-team set. Next: shadow verification, streaming + TTFT. |
+| 3 | Done: partitioned cache, skip rules, red-team set, shadow checks. Next: streaming + TTFT. |
 | 4 | SLO specs and burn-rate alerts, dashboards, runbooks, chaos tests, teardown write-up. |
