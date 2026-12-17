@@ -1,0 +1,83 @@
+# SLOs for this gateway's clients, built on its gw_* metrics. A different gateway needs its own
+# equivalents of these queries; slo/specs/genai-inference.yml needs nothing but OpenTelemetry metrics.
+# Generate the Prometheus rules with `make slo`; never edit slo/rules/agent-gateway.rules.yml by hand.
+version: "prometheus/v1"
+service: "agent-gateway"
+labels:
+  pack: "agent-slo-pack"
+slos:
+  # What clients see: a request that got no answer. Retries and failover that saved a request don't count
+  # against it. Refusals by budget or kill switch are policy, and client errors are the client's.
+  - name: "request-availability"
+    objective: 99.5
+    description: "99.5% of requests get an answer."
+    sli:
+      events:
+        error_query: >-
+          sum(rate(gw_requests_total{gw_outcome="error"}[{{.window}}]))
+        total_query: >-
+          sum(rate(gw_requests_total{gw_outcome=~"ok|ok_usage_unreported|error"}[{{.window}}]))
+    alerting:
+      name: GatewayRequestErrors
+      labels:
+        category: "availability"
+      annotations:
+        summary: "Gateway requests are failing faster than the error budget allows"
+        runbook: "slo/runbooks/request-errors.md"
+      page_alert:
+        labels:
+          severity: "page"
+      ticket_alert:
+        labels:
+          severity: "ticket"
+
+  # Streams only: request arrival to the first answer text sent, cache lookups, retries and thinking included.
+  - name: "time-to-first-token"
+    objective: 95
+    description: "95% of streamed requests send their first answer text within 5 seconds."
+    sli:
+      events:
+        error_query: >-
+          sum(rate(gw_request_time_to_first_token_seconds_count[{{.window}}]))
+          -
+          sum(rate(gw_request_time_to_first_token_seconds_bucket{le="5"}[{{.window}}]))
+        total_query: >-
+          sum(rate(gw_request_time_to_first_token_seconds_count[{{.window}}]))
+    alerting:
+      name: GatewaySlowFirstToken
+      labels:
+        category: "latency"
+      annotations:
+        summary: "Streamed requests are slow to send their first token"
+        runbook: "slo/runbooks/slow-first-token.md"
+      page_alert:
+        labels:
+          severity: "page"
+      ticket_alert:
+        labels:
+          severity: "ticket"
+
+  # Shadow checks of semantic cache hits. Right hits on reworded questions disagree about 12.5% of the
+  # time (evals/cache/shadow_calibrate.py, 24 pairs), so 80% agreement leaves room for that noise.
+  # Checks are sampled (5% by default), so at low traffic this SLO has few events: read it over days.
+  - name: "cache-correctness"
+    objective: 80
+    description: "80% of shadow-checked semantic cache hits agree with a fresh answer."
+    sli:
+      events:
+        error_query: >-
+          sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result="disagree"}[{{.window}}]))
+        total_query: >-
+          sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result=~"agree|disagree"}[{{.window}}]))
+    alerting:
+      name: GatewayCacheWrongHits
+      labels:
+        category: "correctness"
+      annotations:
+        summary: "Semantic cache hits disagree with fresh answers more than expected"
+        runbook: "slo/runbooks/cache-wrong-hits.md"
+      page_alert:
+        disable: true
+      ticket_alert:
+        labels:
+          severity: "ticket"

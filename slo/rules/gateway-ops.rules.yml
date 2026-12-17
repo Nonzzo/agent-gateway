@@ -1,0 +1,48 @@
+# Hand-written alerts that are not SLOs: spend, and operator controls left in a bad state.
+# Several gateway processes report the same tenant or switch, hence max by (...).
+groups:
+  - name: agent-gateway-ops
+    rules:
+      - alert: GatewayTenantBudgetNearlySpent
+        expr: |
+          max by (gw_tenant) (gw_budget_spent_usd) / max by (gw_tenant) (gw_budget_limit_usd) > 0.8
+        for: 5m
+        labels:
+          severity: ticket
+          category: cost
+        annotations:
+          summary: "Tenant {{ $labels.gw_tenant }} has used over 80% of its daily budget"
+          runbook: "slo/runbooks/tenant-budget.md"
+
+      # At the last hour's rate, this tenant would spend more than its whole daily budget in a day.
+      - alert: GatewayTenantSpendingTooFast
+        expr: |
+          sum by (gw_tenant) (increase(gw_cost_usd_total[1h])) * 24
+            > on (gw_tenant) max by (gw_tenant) (gw_budget_limit_usd)
+        for: 15m
+        labels:
+          severity: ticket
+          category: cost
+        annotations:
+          summary: "Tenant {{ $labels.gw_tenant }} is spending faster than its daily budget allows"
+          runbook: "slo/runbooks/tenant-budget.md"
+
+      - alert: GatewayKillSwitchLeftOn
+        expr: max by (gw_switch) (gw_switch_active) == 1
+        for: 2h
+        labels:
+          severity: ticket
+          category: operations
+        annotations:
+          summary: "Kill switch {{ $labels.gw_switch }} has been on for over 2 hours"
+          runbook: "slo/runbooks/kill-switch-left-on.md"
+
+      - alert: GatewayProviderBreakerOpen
+        expr: max by (gen_ai_provider_name) (gw_breaker_state) == 2
+        for: 5m
+        labels:
+          severity: ticket
+          category: availability
+        annotations:
+          summary: "The circuit breaker for {{ $labels.gen_ai_provider_name }} has been open for 5 minutes"
+          runbook: "slo/runbooks/provider-call-errors.md"

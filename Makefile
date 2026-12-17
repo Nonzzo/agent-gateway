@@ -1,4 +1,4 @@
-.PHONY: install test serve verify tasks baseline-mock report up down embeddings
+.PHONY: install test serve verify tasks baseline-mock report up down embeddings slo slo-check
 
 install:
 	pip install -e ".[dev]"
@@ -38,3 +38,15 @@ embeddings:
 	docker compose -f deploy/docker-compose.yml up -d --wait embeddings
 	docker compose -f deploy/docker-compose.yml exec -T embeddings ollama pull $(EMBED_MODEL)
 	docker compose -f deploy/docker-compose.yml exec -T embeddings sh -c 'printf "FROM $(EMBED_MODEL)\nPARAMETER num_thread 4\n" > /tmp/Modelfile && ollama create $(EMBED_MODEL)-t4 -f /tmp/Modelfile'
+
+# Regenerate slo/rules/<spec>.rules.yml from each SLO spec in slo/specs (Sloth, in Docker).
+SLOTH ?= ghcr.io/slok/sloth:v0.16.0
+PROMETHEUS_IMAGE ?= prom/prometheus:v2.53.0
+SLO_SPECS := $(notdir $(wildcard slo/specs/*.yml))
+slo:
+	$(foreach spec,$(SLO_SPECS),docker run --rm -v "$(CURDIR)/slo:/slo" $(SLOTH) generate -i /slo/specs/$(spec) -o /slo/rules/$(basename $(spec)).rules.yml &&) true
+
+# Validate every rules file and run the alert unit tests in slo/tests.
+slo-check:
+	docker run --rm --entrypoint promtool -v "$(CURDIR)/slo:/slo" $(PROMETHEUS_IMAGE) check rules $(addprefix /,$(wildcard slo/rules/*.yml))
+	docker run --rm --entrypoint promtool -v "$(CURDIR)/slo:/slo" -w /slo/tests $(PROMETHEUS_IMAGE) test rules slo.test.yml

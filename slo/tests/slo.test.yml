@@ -1,0 +1,205 @@
+# promtool unit tests for the SLO pack: synthetic series in, expected alerts out. Run with `make slo-check`.
+# Series notation: "0+10x240" starts at 0 and adds 10 every interval, 240 times.
+rule_files:
+  - ../rules/agent-gateway.rules.yml
+  - ../rules/genai-inference.rules.yml
+  - ../rules/gateway-ops.rules.yml
+evaluation_interval: 1m
+
+tests:
+  # 10% of requests fail against a 0.5% budget: 20x burn, so the page fires once the 1h window agrees.
+  - interval: 1m
+    input_series:
+      - series: 'gw_requests_total{gw_outcome="ok",gw_tier="small",gw_tenant="acme",gw_route_mode="routed"}'
+        values: "0+90x240"
+      - series: 'gw_requests_total{gw_outcome="error",gw_tier="small",gw_tenant="acme",gw_route_mode="routed"}'
+        values: "0+10x240"
+      - series: 'gw_requests_total{gw_outcome="refused",gw_tier="none",gw_tenant="acme",gw_route_mode="routed"}'
+        values: "0+500x240"
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: GatewayRequestErrors
+        exp_alerts:
+          - exp_labels: &request_errors_page
+              severity: page
+              sloth_severity: page
+              category: availability
+              pack: agent-slo-pack
+              sloth_id: agent-gateway-request-availability
+              sloth_service: agent-gateway
+              sloth_slo: request-availability
+            exp_annotations: &request_errors_page_notes
+              summary: "Gateway requests are failing faster than the error budget allows"
+              runbook: "slo/runbooks/request-errors.md"
+              title: "(page) agent-gateway request-availability SLO error budget burn rate is too fast."
+          - exp_labels:
+              severity: ticket
+              sloth_severity: ticket
+              category: availability
+              pack: agent-slo-pack
+              sloth_id: agent-gateway-request-availability
+              sloth_service: agent-gateway
+              sloth_slo: request-availability
+            exp_annotations:
+              summary: "Gateway requests are failing faster than the error budget allows"
+              runbook: "slo/runbooks/request-errors.md"
+              title: "(ticket) agent-gateway request-availability SLO error budget burn rate is too fast."
+
+  # 0.2% errors is within the 0.5% budget, and budget refusals and client errors never count: no alert.
+  - interval: 1m
+    input_series:
+      - series: 'gw_requests_total{gw_outcome="ok"}'
+        values: "0+998x240"
+      - series: 'gw_requests_total{gw_outcome="error"}'
+        values: "0+2x240"
+      - series: 'gw_requests_total{gw_outcome="client_error"}'
+        values: "0+300x240"
+      - series: 'gw_requests_total{gw_outcome="refused"}'
+        values: "0+300x240"
+    alert_rule_test:
+      - eval_time: 4h
+        alertname: GatewayRequestErrors
+        exp_alerts: []
+
+  # Vendor-neutral: callers' own errors don't count against providers; provider errors do.
+  - interval: 1m
+    input_series:
+      - series: 'gen_ai_client_inference_duration_seconds_count{gen_ai_provider_name="deepseek"}'
+        values: "0+90x240"
+      - series: 'gen_ai_client_inference_duration_seconds_count{gen_ai_provider_name="deepseek",error_type="client_error"}'
+        values: "0+50x240"
+      - series: 'gen_ai_client_inference_duration_seconds_count{gen_ai_provider_name="deepseek",error_type="client_cancelled"}'
+        values: "0+50x240"
+    alert_rule_test:
+      - eval_time: 4h
+        alertname: GenAIProviderCallErrors
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'gen_ai_client_inference_duration_seconds_count{gen_ai_provider_name="deepseek"}'
+        values: "0+95x240"
+      - series: 'gen_ai_client_inference_duration_seconds_count{gen_ai_provider_name="deepseek",error_type="server_error"}'
+        values: "0+5x240"
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: GenAIProviderCallErrors
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              sloth_severity: ticket
+              category: availability
+              pack: agent-slo-pack
+              sloth_id: genai-inference-provider-call-availability
+              sloth_service: genai-inference
+              sloth_slo: provider-call-availability
+            exp_annotations:
+              summary: "Model provider calls are failing faster than the error budget allows"
+              runbook: "slo/runbooks/provider-call-errors.md"
+              title: "(ticket) genai-inference provider-call-availability SLO error budget burn rate is too fast."
+
+  # 20% of streams take over 5 s to the first token against a 5% budget: a 4x burn is a ticket, not a page.
+  - interval: 1m
+    input_series:
+      - series: 'gw_request_time_to_first_token_seconds_count'
+        values: "0+10x240"
+      - series: 'gw_request_time_to_first_token_seconds_bucket{le="5"}'
+        values: "0+8x240"
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: GatewaySlowFirstToken
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              sloth_severity: ticket
+              category: latency
+              pack: agent-slo-pack
+              sloth_id: agent-gateway-time-to-first-token
+              sloth_service: agent-gateway
+              sloth_slo: time-to-first-token
+            exp_annotations:
+              summary: "Streamed requests are slow to send their first token"
+              runbook: "slo/runbooks/slow-first-token.md"
+              title: "(ticket) agent-gateway time-to-first-token SLO error budget burn rate is too fast."
+
+  # Half of the shadow-checked semantic hits disagree against a 20% budget; exact hits don't count.
+  - interval: 1m
+    input_series:
+      - series: 'gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result="agree"}'
+        values: "0+1x240"
+      - series: 'gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result="disagree"}'
+        values: "0+1x240"
+      - series: 'gw_cache_shadow_checks_total{gw_cache_reason="exact",gw_shadow_result="disagree"}'
+        values: "0+50x240"
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: GatewayCacheWrongHits
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              sloth_severity: ticket
+              category: correctness
+              pack: agent-slo-pack
+              sloth_id: agent-gateway-cache-correctness
+              sloth_service: agent-gateway
+              sloth_slo: cache-correctness
+            exp_annotations:
+              summary: "Semantic cache hits disagree with fresh answers more than expected"
+              runbook: "slo/runbooks/cache-wrong-hits.md"
+              title: "(ticket) agent-gateway cache-correctness SLO error budget burn rate is too fast."
+
+  # Spend: 90% of the budget used, and at $0.10 an hour a $1 daily budget would go 2.4 times over.
+  - interval: 1m
+    input_series:
+      - series: 'gw_budget_spent_usd{gw_tenant="acme",instance="a"}'
+        values: "0.9x30"
+      - series: 'gw_budget_limit_usd{gw_tenant="acme",instance="a"}'
+        values: "1x120"
+      - series: 'gw_budget_limit_usd{gw_tenant="beta",instance="a"}'
+        values: "1x120"
+      - series: 'gw_cost_usd_total{gw_tenant="acme",gw_tier="small"}'
+        values: "0+0.001666x120"
+      - series: 'gw_cost_usd_total{gw_tenant="beta",gw_tier="small"}'
+        values: "0+0.0001x120"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GatewayTenantBudgetNearlySpent
+        exp_alerts:
+          - exp_labels: {severity: ticket, category: cost, gw_tenant: acme}
+            exp_annotations:
+              summary: "Tenant acme has used over 80% of its daily budget"
+              runbook: "slo/runbooks/tenant-budget.md"
+      - eval_time: 90m
+        alertname: GatewayTenantSpendingTooFast
+        exp_alerts:
+          - exp_labels: {severity: ticket, category: cost, gw_tenant: acme}
+            exp_annotations:
+              summary: "Tenant acme is spending faster than its daily budget allows"
+              runbook: "slo/runbooks/tenant-budget.md"
+
+  # A switch on for 3 hours alerts; one on for an hour doesn't yet.
+  - interval: 1m
+    input_series:
+      - series: 'gw_switch_active{gw_switch="force_tier",instance="a"}'
+        values: "1x200"
+      - series: 'gw_switch_active{gw_switch="stop_all",instance="a"}'
+        values: "0x200"
+      - series: 'gw_breaker_state{gen_ai_provider_name="deepseek",instance="a"}'
+        values: "2x10"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: GatewayKillSwitchLeftOn
+        exp_alerts: []
+      - eval_time: 3h
+        alertname: GatewayKillSwitchLeftOn
+        exp_alerts:
+          - exp_labels: {severity: ticket, category: operations, gw_switch: force_tier}
+            exp_annotations:
+              summary: "Kill switch force_tier has been on for over 2 hours"
+              runbook: "slo/runbooks/kill-switch-left-on.md"
+      - eval_time: 8m
+        alertname: GatewayProviderBreakerOpen
+        exp_alerts:
+          - exp_labels: {severity: ticket, category: availability, gen_ai_provider_name: deepseek}
+            exp_annotations:
+              summary: "The circuit breaker for deepseek has been open for 5 minutes"
+              runbook: "slo/runbooks/provider-call-errors.md"
