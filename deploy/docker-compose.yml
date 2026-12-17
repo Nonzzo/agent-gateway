@@ -45,7 +45,7 @@ services:
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"      # local demo only
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
-    volumes: ["./grafana/provisioning:/etc/grafana/provisioning:ro"]
+    volumes: ["./grafana/provisioning:/etc/grafana/provisioning:ro", "../slo/dashboards:/var/lib/grafana/dashboards:ro"]
     ports: ["3000:3000"]
     depends_on: [prometheus, jaeger]
 

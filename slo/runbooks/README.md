@@ -34,7 +34,7 @@ Where to look:
 |---|---|---|
 | Prometheus | http://localhost:9090 | the queries in each runbook; `/alerts` for what is firing |
 | Jaeger | http://localhost:16686 | one request end to end: retries, failover, cache lookup, provider calls |
-| Grafana | http://localhost:3000 | dashboards (to come) |
+| Grafana | http://localhost:3000 | dashboards *Agent gateway* and *GenAI inference*: what changed and when |
 | Gateway log | the `make serve` terminal | kill switch changes, cache clears, provider errors |
 
 ## Kill switches
