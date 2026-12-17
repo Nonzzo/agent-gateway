@@ -99,7 +99,8 @@ class TierStream:
         caller._ledger.charge(self._common["tenant"], self.cost_usd)
         caller._annotate(self._span, result, self.cost_usd, self.peak_pricing)
         caller._tel.record_call(duration_s=time.perf_counter() - self._t0, input_tokens=result.input_tokens,
-                                output_tokens=result.output_tokens, cost_usd=self.cost_usd,
+                                output_tokens=result.output_tokens, cached_input_tokens=result.cached_input_tokens,
+                                cost_usd=self.cost_usd,
                                 usage_reported=result.usage_reported, **self._common)
 
 
@@ -263,6 +264,7 @@ class TierCaller:
         finally:
             breaker.release(permit)  # no-op unless the outcome was never recorded, e.g. the client hung up
         self._tel.record_call(duration_s=time.perf_counter() - t0, input_tokens=result.input_tokens,
-                              output_tokens=result.output_tokens, cost_usd=cost,
+                              output_tokens=result.output_tokens, cached_input_tokens=result.cached_input_tokens,
+                              cost_usd=cost,
                               usage_reported=result.usage_reported, **common)
         return TierCall(tier, result, cost, peak_pricing=peak)

@@ -90,7 +90,7 @@ def test_bad_small_answer_escalates_and_bills_both_calls(cfg, telemetry, span_ex
     assert names == ["gateway.request", "route.decide", "chat mock-small", "verify", "chat mock-frontier"]
     # one client request, two provider calls
     assert sum(dp.value for dp in _metric(metric_reader, "gw.requests")) == 1
-    assert sum(dp.count for dp in _metric(metric_reader, "gen_ai.client.operation.duration")) == 2
+    assert sum(dp.count for dp in _metric(metric_reader, "gen_ai.client.inference.duration")) == 2
     assert sum(dp.value for dp in _metric(metric_reader, "gw.escalations")) == 1
 
 

@@ -276,6 +276,6 @@ def test_client_leaving_mid_stream_releases_the_breaker(cfg, telemetry, metric_r
     breaker = caller.breakers[cfg.tiers["small"].otel_provider_name]
     assert breaker.acquire() is not None  # the permit was given back
     errors = [dp.attributes.get("error.type") for rm in metric_reader.get_metrics_data().resource_metrics
-              for sm in rm.scope_metrics for m in sm.metrics if m.name == "gen_ai.client.operation.duration"
+              for sm in rm.scope_metrics for m in sm.metrics if m.name == "gen_ai.client.inference.duration"
               for dp in m.data.data_points]
     assert "client_cancelled" in errors

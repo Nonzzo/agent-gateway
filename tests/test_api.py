@@ -44,9 +44,13 @@ def test_metrics_emitted(client, metric_reader):
     client.post("/v1/chat/completions", json=BODY)
     data = metric_reader.get_metrics_data()
     metrics = {m.name: m for rm in data.resource_metrics for sm in rm.scope_metrics for m in sm.metrics}
-    assert {"gen_ai.client.token.usage", "gen_ai.client.operation.duration", "gw.requests", "gw.cost.usd"} <= set(metrics)
-    token_types = {dp.attributes["gen_ai.token.type"] for dp in metrics["gen_ai.client.token.usage"].data.data_points}
-    assert token_types == {"input", "output"}
+    assert {"gen_ai.client.inference.usage.input_tokens", "gen_ai.client.inference.usage.output_tokens",
+            "gen_ai.client.inference.usage.cache_read.input_tokens", "gen_ai.client.inference.duration",
+            "gw.requests", "gw.cost.usd"} <= set(metrics)
+    for name in ("gen_ai.client.inference.usage.input_tokens", "gen_ai.client.inference.usage.output_tokens"):
+        (dp,) = metrics[name].data.data_points
+        assert dp.value > 0 and dp.attributes["gen_ai.token.modality"] == "text"
+    assert "gen_ai.client.token.usage" not in metrics and "gen_ai.client.operation.duration" not in metrics
     # task/run ids must never leak into metric attributes (cardinality)
     for m in metrics.values():
         for dp in m.data.data_points:
@@ -73,7 +77,7 @@ def test_provider_errors_map_to_http_and_mark_spans(cfg, telemetry, span_exporte
     assert chat.attributes["error.type"] == etype and not chat.status.is_ok
     data = metric_reader.get_metrics_data()
     metrics = {m.name: m for rm in data.resource_metrics for sm in rm.scope_metrics for m in sm.metrics}
-    assert any(dp.attributes.get("error.type") == etype for dp in metrics["gen_ai.client.operation.duration"].data.data_points)
+    assert any(dp.attributes.get("error.type") == etype for dp in metrics["gen_ai.client.inference.duration"].data.data_points)
 
 
 class _NoUsage:

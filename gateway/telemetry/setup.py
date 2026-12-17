@@ -18,9 +18,8 @@ from . import names as n
 CLIENT_ERRORS = frozenset({"client_error", "unsupported_parameter"})
 STATE_VALUES = {"closed": 0, "half_open": 1, "open": 2}
 
-DURATION_BUCKETS = [0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.56, 5.12, 10.24, 20.48, 40.96, 81.92]
-TTFC_BUCKETS = [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60]  # advised by the GenAI conventions
-TOKEN_BUCKETS = [1, 4, 16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864]
+# Advised by the GenAI conventions for inference duration and time to first chunk.
+DURATION_BUCKETS = [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60]
 
 
 class Telemetry:
@@ -45,21 +44,19 @@ class Telemetry:
         self.tracer = self.tracer_provider.get_tracer("agent-gateway")
 
         views = [
-            View(instrument_name=n.METRIC_OPERATION_DURATION,
-                 aggregation=ExplicitBucketHistogramAggregation(DURATION_BUCKETS)),
-            View(instrument_name=n.METRIC_TOKEN_USAGE,
-                 aggregation=ExplicitBucketHistogramAggregation(TOKEN_BUCKETS)),
-            View(instrument_name=n.METRIC_TIME_TO_FIRST_CHUNK,
-                 aggregation=ExplicitBucketHistogramAggregation(TTFC_BUCKETS)),
-            View(instrument_name=n.METRIC_REQUEST_TTFT,
-                 aggregation=ExplicitBucketHistogramAggregation(TTFC_BUCKETS)),
+            View(instrument_name=name, aggregation=ExplicitBucketHistogramAggregation(DURATION_BUCKETS))
+            for name in (n.METRIC_INFERENCE_DURATION, n.METRIC_TIME_TO_FIRST_CHUNK, n.METRIC_REQUEST_TTFT)
         ]
         self.meter_provider = MeterProvider(resource=resource, metric_readers=readers, views=views)
         meter = self.meter_provider.get_meter("agent-gateway")
-        self._op_duration = meter.create_histogram(n.METRIC_OPERATION_DURATION, unit="s",
-                                                   description="GenAI client operation duration")
-        self._token_usage = meter.create_histogram(n.METRIC_TOKEN_USAGE, unit="{token}",
-                                                   description="Input/output tokens per call")
+        self._op_duration = meter.create_histogram(n.METRIC_INFERENCE_DURATION, unit="s",
+                                                   description="GenAI client inference duration")
+        self._input_tokens = meter.create_counter(n.METRIC_INPUT_TOKENS, unit="{token}",
+                                                  description="Input tokens, cached included")
+        self._output_tokens = meter.create_counter(n.METRIC_OUTPUT_TOKENS, unit="{token}",
+                                                   description="Output tokens, reasoning included")
+        self._cache_read_tokens = meter.create_counter(n.METRIC_CACHE_READ_TOKENS, unit="{token}",
+                                                       description="Input tokens served from the provider's cache")
         self._ttfc = meter.create_histogram(n.METRIC_TIME_TO_FIRST_CHUNK, unit="s",
                                             description="Time to the first chunk of a streamed provider response")
         self._request_ttft = meter.create_histogram(n.METRIC_REQUEST_TTFT, unit="s",
@@ -153,7 +150,7 @@ class Telemetry:
         self._failovers.add(1, {n.GW_FAILOVER_FROM: from_tier, n.GW_FAILOVER_TO: to_tier, n.ERROR_TYPE: error_type})
 
     def record_call(self, *, operation: str, provider: str, request_model: str, tier: str, tenant: str,
-                    duration_s: float, input_tokens: int = 0, output_tokens: int = 0,
+                    duration_s: float, input_tokens: int = 0, output_tokens: int = 0, cached_input_tokens: int = 0,
                     cost_usd: float = 0.0, usage_reported: bool = True,
                     error_type: str | None = None) -> None:
         """One provider call. A request that escalates makes two."""
@@ -166,8 +163,10 @@ class Telemetry:
         self._op_duration.record(duration_s, dur_attrs)
         if error_type is None:
             if usage_reported:
-                self._token_usage.record(input_tokens, {**base, n.GEN_AI_TOKEN_TYPE: "input"})
-                self._token_usage.record(output_tokens, {**base, n.GEN_AI_TOKEN_TYPE: "output"})
+                tokens = {**base, n.GEN_AI_TOKEN_MODALITY: "text"}
+                self._input_tokens.add(input_tokens, tokens)
+                self._output_tokens.add(output_tokens, tokens)
+                self._cache_read_tokens.add(cached_input_tokens, tokens)
                 self._cost.add(cost_usd, {n.GW_TIER: tier, n.GW_TENANT: tenant})
 
     def record_request(self, *, tier: str, tenant: str, route_mode: str, usage_reported: bool = True,
