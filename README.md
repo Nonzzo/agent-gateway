@@ -3,9 +3,56 @@
 A cost-aware LLM routing gateway, the eval harness that proves it works, and an agent SLO pack
 that shows how to run it. Build, measure, operate.
 
-**Status: week 1 of 4.** Gateway skeleton, provider adapters (OpenAI-compatible, Anthropic, mock),
-OTel traces and metrics, cost accounting, fixed-tier baselines, and the eval runner. Routing,
-breakers, cache, and SLOs are stubbed by directory and land in weeks 2-4.
+**Status: week 2 of 4 complete.** Done: provider adapters (OpenAI-compatible, Anthropic, mock), OTel traces and
+metrics, cost accounting, fixed-tier baselines, the eval runner, a heuristic router with escalation,
+retries, circuit breakers, failover, per-tenant budgets, and kill switches. Cache and SLOs land in weeks 3-4.
+
+## Routes
+
+Chosen per request with the `x-gw-route` header.
+
+| Route | What it does |
+|---|---|
+| `small_only`, `small_thinking_only`, `frontier_only` | Fixed tiers: the control groups |
+| `routed` | Calculation wording or number-heavy prompts go to the strong tier, everything else to the cheap one |
+
+In `routed` mode, a cheap answer that is empty, truncated, or not the JSON asked for in `response_format`
+is retried on the strong tier, and the response bills both calls. These checks can't catch a well-formed
+wrong answer. Thresholds live under `router:` in the config; tune them on the dev split only.
+
+## When a provider fails
+
+| Step | Behaviour (defaults; set under `reliability:`) |
+|---|---|
+| Retry | Timeouts, 429s, 5xx and unreadable responses: up to 3 attempts, exponential backoff with jitter. Honours `Retry-After` up to 8 s. No new retry once a tier has used 30 s |
+| Breaker | One per `provider_name`. Opens when at least half of 5 or more calls in 60 s failed; after 30 s a single probe decides whether it closes |
+| Failover | `routed` mode only, to the tier's `fallback`. Bad keys and empty balances fail over without retrying |
+
+Fixed routes retry but never fail over: they are the control groups, so they must not switch models. With the
+breaker open they return 503 and `Retry-After`. The `gw` block reports `retries`, `failover_from` and
+`failover_reason`. Breaker state is in memory, so each gateway replica keeps its own.
+
+## Budgets and kill switches
+
+List tenants in the config and every other `x-gw-tenant` is refused. The header is taken at its word, so put
+authentication in front before trusting it. Each tenant can have:
+
+- `daily_budget_usd`: past it, requests get a 429 until 00:00 UTC. Cost is known only after a call, so requests
+  already in flight can overshoot slightly.
+- `degrade_at`: from this share of the budget, `routed` requests all use the cheap tier.
+
+Set `GW_ADMIN_TOKEN` to turn on the admin API (`Authorization: Bearer ...`). `GET /admin/status` shows switches,
+breakers and spend. `PATCH /admin/switches` changes only the fields you send:
+
+| Switch | Effect |
+|---|---|
+| `stop_all` | Refuse every request |
+| `disabled_providers` | Never call these. `routed` fails over; fixed routes get a 503 |
+| `force_tier` | Send all `routed` requests to one tier (`null` turns it off) |
+| `blocked_tenants` | Refuse these tenants |
+
+Spend and switches live in the SQLite file at `state_path`, so a restart can't reset them. Processes on one host
+share it; replicas on different hosts would each count their own spend.
 
 ## Quickstart (no API keys needed)
 
@@ -46,7 +93,9 @@ half-edited config can't report $0 costs. Responses with no token usage are flag
   Claude Opus 5.5 always thinks; set depth with `extra_body.output_config.effort` and leave room in
   `default_max_tokens`, which covers thinking plus answer. Thinking blocks are dropped from the answer.
 - **DeepSeek:** use API ids (`deepseek-flash`, `deepseek-v4-pro`), not display names. Thinking is on
-  by default; disable it with `extra_body.thinking.type: disabled`. Prices have peak/off-peak tariffs,
+  by default; disable it with `extra_body.thinking.type: disabled`. Peak prices are double, set with `peak:` per
+  tier: 01:00-04:00 and 06:00-10:00 UTC on weekdays, except Chinese public holidays, which you list yourself.
+  Their docs don't say whether a request is priced by its start or end; the gateway uses the start,
   and automatic context caching bills hits at a much lower rate (`price_in_cached_per_mtok`).
 - **Cross-provider comparisons:** tokenizers differ, so compare cost per success, never raw token counts.
 - `input_tokens` always means all prompt tokens; cache hits are tracked separately and billed at the
@@ -58,8 +107,11 @@ half-edited config can't report $0 costs. Responses with no token usage are flag
 make up    # gateway + OTel Collector + Jaeger + Prometheus + Grafana (deploy/docker-compose.yml)
 ```
 
-Traces: `gateway.request` (root) -> `chat {model}` (provider call). Metrics: `gen_ai.client.token.usage`,
-`gen_ai.client.operation.duration`, `gw.requests`, `gw.cost.usd`. The Collector's Prometheus exporter
+Traces: `gateway.request` (root) -> `route.decide` -> `chat {model}` -> `verify` -> `chat {model}` if it
+escalates. Metrics: `gen_ai.client.token.usage`, `gen_ai.client.operation.duration`, `gw.requests` (one per
+client request), `gw.cost.usd`, `gw.escalations`, `gw.retries`, `gw.failovers`, `gw.breaker.state` (0 closed,
+1 half-open, 2 open), `gw.breaker.transitions`, `gw.budget.spent.usd`, `gw.budget.limit.usd`,
+`gw.switch.active`. Budget and switch refusals count as `gw.outcome="refused"`, not as errors. The Collector's Prometheus exporter
 adds unit/type suffixes; the resulting Prometheus series are `gen_ai_client_token_usage_*`,
 `gen_ai_client_operation_duration_seconds_*`, `gw_requests_total`, and `gw_cost_usd_total`.
 
@@ -72,7 +124,7 @@ the version here: **verified against: _(fill in)_**. Run/task ids go on spans on
 
 ```
 gateway/   api, router, providers (openai_compat, anthropic, mock), telemetry, cost, config
-           cache/ and budgets/ are week 3 / week 2 stubs
+           reliability/ (retries, breakers, failover), control/ (budgets, kill switches), cache/ (week 3 stub)
 evals/     tasks/ (generator + family_a.jsonl), runner/ (checks, stats, run, report, cli)
 deploy/    Dockerfile, compose, collector, prometheus, grafana datasources
 agents/ slo/ chaos/   week 4 stubs      teardown/   what-broke.md template
@@ -86,6 +138,8 @@ agents/ slo/ chaos/   week 4 stubs      teardown/   what-broke.md template
 - Declared difficulty is a placeholder. `measure-difficulty` derives it from small-model pass rate.
 - k rollouts per task; the unit of independence is the task, so CIs bootstrap over tasks.
 - Cost per success = total cost of *all* rollouts / successes (failures still cost money).
+- That still treats a failure as nearly free, so `report --failure-cost 0.01` adds model cost plus failure
+  rate x the cost of putting a failure right. `regret` compares a routed run with the best tier per task.
 - HTTP failures count as failed rollouts and surface as `error_rate`; nothing is dropped.
 - Families B (tool use, state-based checks) and C (code with unit tests) are next, and the
   synthetic Family A should be supplemented with realistic workloads before publishing conclusions.
@@ -106,6 +160,5 @@ agents/ slo/ chaos/   week 4 stubs      teardown/   what-broke.md template
 
 | Week | Adds |
 |---|---|
-| 2 | Heuristic router + escalation on schema/verifier failure, per-provider breakers and retries/backoff, failover, per-tenant budgets, kill switches. Router regret and first cost/success curve on holdout. |
 | 3 | Partitioned semantic cache, bypass rules, cache red-team set, shadow verification, streaming + TTFT. |
 | 4 | SLO specs and burn-rate alerts, dashboards, runbooks, chaos tests, teardown write-up. |

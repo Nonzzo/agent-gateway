@@ -15,6 +15,7 @@ from .base import ChatRequest, ChatResult
 
 DEFAULT_ACCURACY = {
     "small": {"easy": 0.95, "medium": 0.70, "hard": 0.35},
+    "small_thinking": {"easy": 0.99, "medium": 0.93, "hard": 0.80},
     "frontier": {"easy": 0.99, "medium": 0.95, "hard": 0.85},
 }
 

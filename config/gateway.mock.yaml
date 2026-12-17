@@ -7,6 +7,11 @@ tiers:
     model: mock-small
     price_in_per_mtok: 0.15
     price_out_per_mtok: 0.60
+  small_thinking:
+    provider: mock
+    model: mock-small-thinking
+    price_in_per_mtok: 0.15
+    price_out_per_mtok: 0.60
   frontier:
     provider: mock
     model: mock-frontier

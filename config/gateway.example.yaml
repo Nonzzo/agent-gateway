@@ -2,19 +2,47 @@
 # refuses to load until you set real numbers from each provider's current price page.
 default_route: frontier_only
 pricing_as_of: "REPLACE: date and tariff you copied (DeepSeek has peak/off-peak)"
+router:                                  # the `routed` mode; tune on the dev split only
+  cheap_tier: small
+  strong_tier: frontier
+  max_numbers: 20                        # this many numbers in the prompt = work over data
+reliability:                             # these are the defaults
+  retry: {max_attempts: 3, base_delay_s: 0.5, max_delay_s: 8, budget_s: 30}
+  breaker: {window_s: 60, min_calls: 5, failure_rate: 0.5, open_s: 30}
+state_path: var/gateway.sqlite3          # spend and kill switches survive restarts
+tenants:                                 # any other x-gw-tenant is refused
+  default: {daily_budget_usd: 1.00, degrade_at: 0.8}   # requests without the header
+  eval: {daily_budget_usd: 1.00}         # the eval runner; no degrade_at, so runs stay comparable
 tiers:
   small:
     provider: openai_compat              # any OpenAI-style API: DeepSeek, OpenAI, vLLM, Ollama
+    provider_name: deepseek              # breakers are per provider_name; both DeepSeek tiers share one
+    fallback: frontier                   # used in `routed` mode when this provider is down
     model: "deepseek-flash"              # the API model id, not the display name
     base_url: "https://api.deepseek.com"
     api_key_env: DEEPSEEK_API_KEY
+    peak: {multiplier: 2, hours_utc: ["01:00-04:00", "06:00-10:00"], holidays: []}   # weekdays; list Chinese public holidays
     price_in_per_mtok: -1                # USD per 1M input tokens (cache miss)
     price_out_per_mtok: -1               # USD per 1M output tokens
     price_in_cached_per_mtok: -1         # USD per 1M cache-hit input tokens (omit = bill hits at full price)
     extra_body:
       thinking: {type: disabled}         # DeepSeek thinks by default
+  small_thinking:                        # same model, thinking on: its own control group
+    provider: openai_compat
+    fallback: frontier
+    provider_name: deepseek
+    model: deepseek-flash
+    base_url: https://api.deepseek.com
+    api_key_env: DEEPSEEK_API_KEY
+    peak: {multiplier: 2, hours_utc: ["01:00-04:00", "06:00-10:00"], holidays: []}   # weekdays; list Chinese public holidays
+    default_max_tokens: 16384            # shared by thinking + answer
+    timeout_s: 240
+    price_in_per_mtok: -1
+    price_out_per_mtok: -1
+    price_in_cached_per_mtok: -1
   frontier:
     provider: anthropic
+    fallback: small_thinking
     model: "claude-opus-5-5"
     api_key_env: ANTHROPIC_API_KEY
     api_version: "2026-10-21"            # rejects temperature/top_p/top_k

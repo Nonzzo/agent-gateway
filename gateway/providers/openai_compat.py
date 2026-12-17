@@ -5,7 +5,7 @@ import httpx
 
 from ..config import TierConfig
 from .base import ChatRequest, ChatResult
-from .http_util import error_from_exception, error_from_status
+from .http_util import bad_response, error_from_exception, error_from_response
 
 
 class OpenAICompatProvider:
@@ -32,8 +32,14 @@ class OpenAICompatProvider:
         except httpx.HTTPError as exc:
             raise error_from_exception(exc) from exc
         if r.status_code >= 400:
-            raise error_from_status(r.status_code, r.text)
-        data = r.json()
+            raise error_from_response(r)
+        try:
+            return self._parse(r.json(), req)
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise bad_response(exc) from exc
+
+    @staticmethod
+    def _parse(data: dict, req: ChatRequest) -> ChatResult:
         choice = data["choices"][0]
         usage = data.get("usage") or {}
         reported = "prompt_tokens" in usage and "completion_tokens" in usage

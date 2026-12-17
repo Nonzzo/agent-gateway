@@ -31,6 +31,7 @@ def test_spans_carry_genai_and_gateway_attributes(client, span_exporter):
     client.post("/v1/chat/completions", json=BODY,
                 headers={"x-gw-run-id": "run-1", "x-gw-task-id": "t-9", "x-gw-route": "small_only"})
     spans = {s.name: s for s in span_exporter.get_finished_spans()}
+    assert {"route.decide"} <= set(spans) and "verify" not in spans  # fixed routes never escalate
     root, chat = spans["gateway.request"], spans["chat mock-small"]
     assert root.attributes["gen_ai.conversation.id"] == "run-1"
     assert root.attributes["gw.task.id"] == "t-9" and root.attributes["gw.route.tier"] == "small"

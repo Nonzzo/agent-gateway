@@ -30,11 +30,14 @@ class ProviderError(Exception):
     """error_type is low-cardinality on purpose: it becomes the OTel error.type attribute."""
 
     def __init__(self, message: str, *, status: int | None = None, retryable: bool = False,
-                 error_type: str = "provider_error"):
+                 error_type: str = "provider_error", retry_after_s: float | None = None):
         super().__init__(message)
         self.status = status
         self.retryable = retryable
         self.error_type = error_type
+        self.retry_after_s = retry_after_s  # from the provider's Retry-After header, if any
+        self.retries = 0  # retries already made when this error was given up on
+        self.backup_error: str | None = None  # set when failover was tried and failed too
 
 
 class Provider(Protocol):

@@ -11,7 +11,9 @@ from gateway.telemetry import Telemetry
 
 @pytest.fixture
 def cfg():
-    return load_config("config/gateway.mock.yaml")
+    cfg = load_config("config/gateway.mock.yaml")
+    cfg.reliability.retry.base_delay_s = 0  # no real waiting in tests
+    return cfg
 
 
 @pytest.fixture

@@ -72,6 +72,14 @@ def summarize(records: list[dict], meta: dict) -> dict:
         "tokens": {"input": sum(r.get("input_tokens") or 0 for r in records),
                    "cached_input": sum(r.get("cached_input_tokens") or 0 for r in records),
                    "output": sum(r.get("output_tokens") or 0 for r in records)},
+        "escalation_rate": sum(1 for r in records if r.get("escalation_reason")) / n if n else 0.0,
+        # provider trouble during the run: success may still be high, but latency and tiers are affected
+        "retries": sum(r.get("retries") or 0 for r in records),
+        "failover_rate": sum(1 for r in records if r.get("failover_from")) / n if n else 0.0,
+        # billed at a peak tariff: don't compare this run's cost with an off-peak one
+        "peak_rate": sum(1 for r in records if r.get("peak_pricing")) / n if n else 0.0,
+        "by_tier": {t: sum(1 for r in records if r.get("tier") == t)
+                    for t in sorted({r["tier"] for r in records if r.get("tier")})},
         "by_difficulty": _group_rate(records, "difficulty"),
         "by_family": _group_rate(records, "family"),
     }
