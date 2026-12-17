@@ -1,4 +1,4 @@
-.PHONY: install test serve verify tasks baseline-mock report up down embeddings slo slo-check
+.PHONY: install test serve verify tasks baseline-mock report up down embeddings slo slo-check dashboards dashboards-check
 
 install:
 	pip install -e ".[dev]"
@@ -50,3 +50,11 @@ slo:
 slo-check:
 	docker run --rm --entrypoint promtool -v "$(CURDIR)/slo:/slo" $(PROMETHEUS_IMAGE) check rules $(addprefix /,$(wildcard slo/rules/*.yml))
 	docker run --rm --entrypoint promtool -v "$(CURDIR)/slo:/slo" -w /slo/tests $(PROMETHEUS_IMAGE) test rules slo.test.yml
+
+# Regenerate the Grafana dashboards in slo/dashboards from build.py; the compose stack's Grafana loads them.
+dashboards:
+	python slo/dashboards/build.py
+
+# Run every dashboard query against the local Prometheus.
+dashboards-check:
+	python slo/dashboards/build.py --check http://localhost:9090

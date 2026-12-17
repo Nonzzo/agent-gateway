@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: agent-slo-pack
+    type: file
+    folder: Agent SLO pack
+    allowUiUpdates: false         # edit slo/dashboards/build.py, not the UI
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

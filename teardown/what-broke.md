@@ -119,3 +119,18 @@ Format per entry: date | what you expected | what happened | root cause | fix | 
   still pays the load.
 - **Detecting it in prod:** compare `gw.request.time_to_first_token` with
   `gen_ai.client.inference.time_to_first_chunk`. The gap is time spent in the gateway.
+
+## 2026-12-17 | Sloth's 30-day error budget was NaN after one quiet 5 minutes
+
+- **Expected:** the dashboard's "Error budget left" shows each SLO's remaining 30-day budget.
+- **Happened:** every budget showed as an empty red box. Prometheus had `NaN` for
+  `slo:period_error_budget_remaining:ratio` on every SLO, even after a drill sent hundreds of requests.
+- **Root cause:** Sloth v0.16.0 computes the 30-day error ratio as the average of its 5-minute error ratios
+  (`sum_over_time` / `count_over_time` of `slo:sli_error:ratio_rate5m`). A 5 minutes without traffic is 0/0 = NaN,
+  and one NaN makes the average NaN for the next 30 days. An idle lab gateway hits this at once; real traffic with
+  quiet hours would too. The average also weighs a quiet 5 minutes the same as a busy one.
+  The alerts are unaffected: their windows (5m to 3d) divide errors by total requests over the whole window.
+- **Fix:** the dashboards compute the budget from each spec's own SLI queries over `[30d]`: errors divided by
+  events, divided by the allowed error ratio. A test fails if a dashboard goes back to the Sloth recording rule.
+- **Detecting it in prod:** `slo:period_error_budget_remaining:ratio` is `NaN` while
+  `slo:sli_error:ratio_rate1h` has values. Worth checking in any Sloth setup with uneven traffic.
