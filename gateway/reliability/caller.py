@@ -29,6 +29,10 @@ from .retry import retry_delay_s
 # Errors that say the provider (or our account with it) is unhealthy, as opposed to a bad request.
 PROVIDER_FAULTS = frozenset({"rate_limit", "timeout", "server_error", "connection_error", "bad_response",
                              "account_error"})
+# The provider faults worth retrying: an account problem won't fix itself in seconds.
+RETRYABLE_FAULTS = PROVIDER_FAULTS - {"account_error"}
+# What sends a `routed` request to its tier's fallback: provider faults, or the gateway not calling at all.
+FAILOVER_ERRORS = PROVIDER_FAULTS | {"circuit_open", "provider_disabled"}
 
 
 @dataclass
@@ -120,6 +124,8 @@ class TierCaller:
                     cfg.reliability.breaker,
                     on_transition=lambda state, name=name: tel.record_breaker_transition(name, state))
         tel.watch_breakers(self.breakers)
+        tel.watch_reliability(self.breakers, [(t, c.fallback) for t, c in cfg.tiers.items() if c.fallback],
+                              sorted(RETRYABLE_FAULTS), sorted(FAILOVER_ERRORS))
 
     async def call(self, tier: str, req: ChatRequest, tenant: str, *, failover: bool) -> TierCall:
         return await self._with_failover(tier, failover, lambda t: self._with_retries(
@@ -137,7 +143,7 @@ class TierCaller:
             return await run(tier)
         except ProviderError as exc:
             backup = self._cfg.tiers[tier].fallback if failover else None
-            if backup is None or exc.error_type not in PROVIDER_FAULTS | {"circuit_open", "provider_disabled"}:
+            if backup is None or exc.error_type not in FAILOVER_ERRORS:
                 raise
             self._tel.record_failover(from_tier=tier, to_tier=backup, error_type=exc.error_type)
             trace.get_current_span().add_event("failover", {

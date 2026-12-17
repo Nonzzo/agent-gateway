@@ -134,3 +134,22 @@ Format per entry: date | what you expected | what happened | root cause | fix | 
   events, divided by the allowed error ratio. A test fails if a dashboard goes back to the Sloth recording rule.
 - **Detecting it in prod:** `slo:period_error_budget_remaining:ratio` is `NaN` while
   `slo:sli_error:ratio_rate1h` has values. Worth checking in any Sloth setup with uneven traffic.
+
+## 2026-12-17 | One failover after a quiet spell never showed on a graph
+
+- **Expected:** a drill with a dead provider shows its retries and failovers on the dashboard.
+- **Happened:** "Retries per second" and "Failovers per second" stayed at 0, although the gateway had counted
+  2 retries and 1 failover.
+- **Root cause:** a counter series appears in Prometheus with whatever value it has at its first export, and
+  `rate()` / `increase()` only measure change between samples. Both events happened before the first export,
+  so the series started at 1 and 2 and never changed. Request, cache and breaker counters were already sent as 0
+  at startup; retries, failovers, cost, cache savings and escalations were not. The cost gap also hid a
+  tenant's first charge from `GatewayTenantSpendingTooFast`.
+- **Fix:** the gateway sends 0 at startup for each of those series: retries per provider and retryable error
+  type, failovers per fallback pair and error type, cost per tenant and tier, savings per tenant, escalations
+  per tenant and reason. Tests fail if a first event creates a new series.
+- **Still open:** histograms can't be sent as 0 without recording a fake observation, so the first call that fails
+  with a new `error_type` is still missed by `gen_ai.client.inference.duration`-based SLIs. One event, once
+  per series.
+- **Detecting it in prod:** `increase(x[1h])` is 0 while the raw counter `x` is above 0 and its series is younger
+  than the window.

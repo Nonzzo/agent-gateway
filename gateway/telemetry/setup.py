@@ -13,6 +13,7 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter, SimpleSpanProcessor
 
+from ..router.verifier import ESCALATION_REASONS
 from . import names as n
 
 CLIENT_ERRORS = frozenset({"client_error", "unsupported_parameter"})
@@ -107,6 +108,11 @@ class Telemetry:
                                        n.GW_OUTCOME: "refused"})
                 self._requests.add(0, {n.GW_TIER: "cache", n.GW_TENANT: tenant, n.GW_ROUTE_MODE: mode,
                                        n.GW_OUTCOME: "ok"})
+            for tier in {t for _, t in routes}:
+                self._cost.add(0, {n.GW_TIER: tier, n.GW_TENANT: tenant})
+            self._cache_saved.add(0, {n.GW_TENANT: tenant})
+            for reason in ESCALATION_REASONS:
+                self._escalations.add(0, {n.GW_VERIFY_RESULT: reason, n.GW_TENANT: tenant})
             for match in ("exact", "semantic"):
                 self._cache_lookups.add(0, {n.GW_TENANT: tenant, n.GW_CACHE_RESULT: "hit", n.GW_CACHE_REASON: match})
                 for result in ("agree", "disagree"):
@@ -136,6 +142,18 @@ class Telemetry:
         for provider in breakers:
             for state in STATE_VALUES:
                 self._breaker_transitions.add(0, {n.GEN_AI_PROVIDER_NAME: provider, n.GW_BREAKER_STATE: state})
+
+    def watch_reliability(self, providers: Iterable[str], fallbacks: Iterable[tuple[str, str]],
+                          retry_errors: Iterable[str], failover_errors: Iterable[str]) -> None:
+        """Zero the retry and failover counters, so the first retry or failover after a quiet spell is
+        visible to rate() and increase(). fallbacks: (tier, fallback tier) pairs."""
+        retry_errors, failover_errors = list(retry_errors), list(failover_errors)
+        for provider in providers:
+            for error_type in retry_errors:
+                self._retries.add(0, {n.GEN_AI_PROVIDER_NAME: provider, n.ERROR_TYPE: error_type})
+        for tier, backup in fallbacks:
+            for error_type in failover_errors:
+                self._failovers.add(0, {n.GW_FAILOVER_FROM: tier, n.GW_FAILOVER_TO: backup, n.ERROR_TYPE: error_type})
 
     def _observe_breakers(self, options) -> list[Observation]:
         return [Observation(STATE_VALUES[b.state], {n.GEN_AI_PROVIDER_NAME: p}) for p, b in self._breakers.items()]

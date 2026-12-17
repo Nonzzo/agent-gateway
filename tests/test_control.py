@@ -196,6 +196,19 @@ def test_request_counters_start_at_zero_and_count_refusals(gw, metric_reader):
     assert [(a["gw.tenant"], v) for a, v in _points(metric_reader, "gw.budget.limit.usd")] == [("acme", 3.2)]
 
 
+def test_cost_savings_and_escalation_counters_start_at_zero(gw, metric_reader):
+    cost = _points(metric_reader, "gw.cost.usd")
+    assert cost and all(v == 0 for _, v in cost)
+    assert {(a["gw.tenant"], a["gw.tier"]) for a, _ in cost} >= {("acme", "small"), ("acme", "frontier")}
+    assert sorted(a["gw.tenant"] for a, v in _points(metric_reader, "gw.cache.saved.usd")) == ["acme", "default"]
+    escalations = _points(metric_reader, "gw.escalations")
+    assert {a["gw.verify.result"] for a, _ in escalations} == {"truncated", "empty", "invalid_json", "missing_keys"}
+    before = len(cost)
+    gw.ask()
+    cost = _points(metric_reader, "gw.cost.usd")
+    assert len(cost) == before and sum(v for _, v in cost) > 0  # the first charge landed on a zeroed series
+
+
 # --- peak pricing ---
 
 PEAK = PeakConfig(multiplier=2, hours_utc=["01:00-04:00", "06:00-10:00"], holidays=[date(2026, 10, 1)])

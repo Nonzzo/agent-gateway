@@ -236,6 +236,21 @@ def test_breaker_transitions_start_at_zero(two_providers, telemetry, metric_read
     assert len(points) == 9 and set(points.values()) == {0}  # 3 providers x 3 states
 
 
+def test_retry_and_failover_counters_start_at_zero(two_providers, telemetry, metric_reader):
+    """A first retry or failover after a quiet spell must be an increase from 0, or rate() never sees it."""
+    client = _client(two_providers, telemetry, _Scripted("server_error"), _Scripted("ok"))
+    retries, failovers = _points(metric_reader, "gw.retries"), _points(metric_reader, "gw.failovers")
+    assert retries and set(retries.values()) == {0} and failovers and set(failovers.values()) == {0}
+    assert {dict(k)["gen_ai.provider.name"] for k in retries} == {"prov-a", "prov-b", "mock"}
+    assert "account_error" not in {dict(k)["error.type"] for k in retries}  # never retried
+    assert {(dict(k)["gw.failover.from"], dict(k)["gw.failover.to"]) for k in failovers} == {
+        ("small", "frontier"), ("frontier", "small")}
+    assert _post(client, "routed").json()["gw"]["failover_reason"] == "server_error"
+    after_r, after_f = _points(metric_reader, "gw.retries"), _points(metric_reader, "gw.failovers")
+    assert after_r.keys() == retries.keys() and after_f.keys() == failovers.keys()  # no new series
+    assert sum(after_r.values()) >= 1 and sum(after_f.values()) == 1
+
+
 def test_invalid_fallback_is_rejected(cfg):
     for bad in ("nope", "small"):
         tiers = {k: v.model_dump() for k, v in cfg.tiers.items()}
