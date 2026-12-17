@@ -36,7 +36,7 @@ services:
 
   prometheus:
     image: prom/prometheus:v2.53.0
-    volumes: ["./prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    volumes: ["./prometheus.yml:/etc/prometheus/prometheus.yml:ro", "../slo/rules:/etc/prometheus/rules:ro"]
     ports: ["9090:9090"]
     depends_on: [otel-collector]
 
