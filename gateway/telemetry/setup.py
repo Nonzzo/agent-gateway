@@ -171,7 +171,8 @@ class Telemetry:
                     duration_s: float, input_tokens: int = 0, output_tokens: int = 0, cached_input_tokens: int = 0,
                     cost_usd: float = 0.0, usage_reported: bool = True,
                     error_type: str | None = None) -> None:
-        """One provider call. A request that escalates makes two."""
+        """One logical call to a tier, its retries included, as the GenAI conventions define an inference
+        call. A request that escalates or fails over makes two."""
         # Metrics attributes stay low-cardinality (no task/run ids; those live on spans only).
         base = {n.GEN_AI_OPERATION_NAME: operation, n.GEN_AI_PROVIDER_NAME: provider,
                 n.GEN_AI_REQUEST_MODEL: request_model}
