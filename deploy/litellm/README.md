@@ -50,8 +50,8 @@ for LiteLLM's own dashboards.
   advise 0.01 to 60 seconds. Every call under 5 s lands in one bucket, so LiteLLM's p50 and p95 are guesses.
   The pack's 5-second first-token SLO still works, because 5 happens to be a boundary. A Collector can't fix
   buckets after the fact; LiteLLM would have to set them.
-- **One data point per request, after its retries.** That is what the conventions ask for. This repo's gateway
-  records one per attempt instead, so the same SLO measures different things on the two (see
+- **One data point per request, after its retries.** That is what the conventions ask for, and this repo's
+  gateway now does the same (it used to record one per attempt: see
   [what-broke](../../teardown/what-broke.md)).
 - **It retries with backoff.** In the model-error phase each failed task took about 4.8 s before the agent
   heard about it.

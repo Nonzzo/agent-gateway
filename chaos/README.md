@@ -83,6 +83,9 @@ What they showed:
 - **Failover works and the alerts agree.** With every upstream call failing, clients saw no errors, the
   provider SLO opened a ticket, and the user-facing page stayed silent. Failovers started as `server_error`
   and, once the breaker opened, became `circuit_open`: the dead provider was skipped without waiting.
+- **The ticket needed a fix to be reliable.** A later `failover` run, after hours of mostly successful traffic, opened no
+  ticket in 15 minutes: calls refused by the open breaker weren't counted as failures. They are now, and the
+  rerun passed. See [what-broke](../teardown/what-broke.md).
 
 Timelines and runbook-check results are in each run's `timeline.md`.
 
