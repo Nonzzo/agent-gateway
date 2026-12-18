@@ -212,8 +212,9 @@ the exact-hit rate, is the baseline for semantic hits. It rests on 24 pairs, so 
 
 `slo/` holds SLO specs in Sloth format, the Prometheus burn-rate rules generated from them, a few
 hand-written alerts (tenant spend, kill switch left on, breaker stuck open), `promtool` unit tests and
-two Grafana dashboards generated from code.
-One layer is vendor-neutral, built only on OpenTelemetry GenAI metrics; the other uses this gateway's own.
+three Grafana dashboards generated from code.
+One layer is vendor-neutral, built only on OpenTelemetry GenAI metrics: model calls, and agents (task success,
+runaway loops, tool errors). The other uses this gateway's own.
 `make slo` regenerates the rules, `make slo-check` validates them and runs the tests, and the compose
 stack's Prometheus loads them. Every alert links to a runbook in [slo/runbooks/](slo/runbooks/README.md):
 what it means, what to check, likely causes and the kill switch or config change that fixes each.
@@ -278,4 +279,4 @@ teardown/  what-broke.md
 | Week | Adds |
 |---|---|
 | 3 | Done: partitioned cache, skip rules, red-team set, shadow checks, streaming + time to first token. |
-| 4 | Done: SLO specs, burn-rate alerts, runbooks, dashboards, provider chaos tests, reference agent with fault modes. Next: agent SLOs, LiteLLM demo, teardown write-up. |
+| 4 | Done: SLO specs, burn-rate alerts, runbooks, dashboards, provider chaos tests, reference agent with fault modes, agent SLOs. Next: LiteLLM demo, teardown write-up. |

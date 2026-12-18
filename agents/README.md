@@ -52,7 +52,8 @@ any agent framework that emits them.
 `error_type` when the gateway failed or refused a call (`server_error`, `budget_exceeded`, ...). On a failed
 tool call it is the HTTP status, `timeout` or `connection_error`.
 
-In Prometheus:
+The SLOs, alerts and runbooks on these are in [slo/specs/genai-agents.yml](../slo/specs/genai-agents.yml),
+and Grafana's *GenAI agents* dashboard shows them. In Prometheus directly:
 
 ```
 sum(rate(gen_ai_invoke_agent_duration_seconds_count{error_type=""}[5m])) / sum(rate(gen_ai_invoke_agent_duration_seconds_count[5m]))

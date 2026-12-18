@@ -305,7 +305,59 @@ def agent_gateway() -> dict:
                      panels, [variable("tenant", "Tenant", "label_values(gw_requests_total, gw_tenant)")])
 
 
-DASHBOARDS = {"genai-inference.json": genai_inference, "agent-gateway.json": agent_gateway}
+def genai_agents() -> dict:
+    ag = 'gen_ai_agent_name=~"$agent"'
+    runs = "gen_ai_invoke_agent_duration_seconds"
+    root = f'{ag},gen_ai_agent_invocation_root="true"'
+    tools = "gen_ai_execute_tool_duration_seconds"
+
+    def quantiles(metric: str, by: str = "") -> list[dict]:
+        return targets(*((f"histogram_quantile({q}, sum by (le{by}) (rate({metric}_bucket{{{ag}}}[$__rate_interval])))",
+                          f"p{round(q * 100)}" + (" {{" + by.strip(", ") + "}}" if by else "")) for q in (0.5, 0.99)))
+
+    panels = [
+        text("Built only on the OpenTelemetry GenAI agent metrics, so it works for any agent or framework that "
+             "emits them. A task is an outermost agent invocation; failures are invocations that ended with an "
+             "error.type. Runbooks: `slo/runbooks/agent-*.md` in the repo."),
+        row("SLOs"), *slo_panels("genai-agents"),
+        row("Tasks"),
+        timeseries("Tasks per second by outcome", targets(
+            (f'sum(rate({runs}_count{{{root},error_type=""}}[$__rate_interval]))', "ok"),
+            (f'sum by (error_type) (rate({runs}_count{{{root},error_type!=""}}[$__rate_interval]))', "{{error_type}}")),
+            "reqps", w=8, stack=True),
+        timeseries("Task failure ratio", targets(
+            (f'sum by (gen_ai_agent_name) (rate({runs}_count{{{root},error_type!=""}}[$__rate_interval])) / '
+             f"sum by (gen_ai_agent_name) (rate({runs}_count{{{root}}}[$__rate_interval]))", "{{gen_ai_agent_name}}")),
+            "percentunit", w=8, desc="The SLO allows 5%."),
+        timeseries("Task duration p50 / p99", quantiles(runs), "s", w=8),
+        row("Steps per task"),
+        timeseries("Runaway ratio: more than 8 tool calls", targets(
+            (f"1 - sum by (gen_ai_agent_name) (rate(gen_ai_invoke_agent_tool_calls_bucket{{{ag},le=\"8\"}}[$__rate_interval])) / "
+             f"sum by (gen_ai_agent_name) (rate(gen_ai_invoke_agent_tool_calls_count{{{ag}}}[$__rate_interval]))",
+             "{{gen_ai_agent_name}}")), "percentunit", w=8, desc="The SLO allows 1%. Usually loops."),
+        timeseries("Tool calls per invocation p50 / p99", quantiles("gen_ai_invoke_agent_tool_calls"), w=8,
+                   desc="Read from histogram buckets 1, 2, 4, 8, 16...: values between them are estimates."),
+        timeseries("Model calls per invocation p50 / p99", quantiles("gen_ai_invoke_agent_inference_calls"), w=8,
+                   desc="Each is a paid model call. Rising with tool calls flat: the model is re-asking."),
+        row("Tools"),
+        timeseries("Tool calls per second by tool", targets(
+            (f"sum by (gen_ai_tool_name) (rate({tools}_count{{{ag}}}[$__rate_interval]))", "{{gen_ai_tool_name}}")),
+            "reqps", w=8),
+        timeseries("Tool errors per second by tool and type", targets(
+            (f'sum by (gen_ai_tool_name, error_type) (rate({tools}_count{{{ag},error_type!=""}}[$__rate_interval]))',
+             "{{gen_ai_tool_name}} {{error_type}}")), "reqps", w=8, stack=True,
+            desc="The SLO allows 2% of calls to fail."),
+        timeseries("Tool duration p95 by tool", targets(
+            (f"histogram_quantile(0.95, sum by (le, gen_ai_tool_name) (rate({tools}_bucket{{{ag}}}[$__rate_interval])))",
+             "{{gen_ai_tool_name}}")), "s", w=8),
+    ]
+    return dashboard("genai-agents", "GenAI agents (vendor-neutral)",
+                     "Agent tasks from OpenTelemetry GenAI agent metrics: success, runaways, tools.", panels,
+                     [variable("agent", "Agent", "label_values(gen_ai_invoke_agent_duration_seconds_count, gen_ai_agent_name)")])
+
+
+DASHBOARDS = {"genai-inference.json": genai_inference, "agent-gateway.json": agent_gateway,
+              "genai-agents.json": genai_agents}
 
 
 def render() -> dict[str, str]:
@@ -322,7 +374,7 @@ def check(url: str) -> int:
     for name, content in render().items():
         for title, expr in queries(json.loads(content)):
             q = (expr.replace("$__rate_interval", "2m").replace('"$tenant"', '".*"')
-                 .replace('"$provider"', '".*"'))
+                 .replace('"$provider"', '".*"').replace('"$agent"', '".*"'))
             try:
                 with urllib.request.urlopen(f"{url}/api/v1/query?" + urllib.parse.urlencode({"query": q})) as r:
                     n = len(json.load(r)["data"]["result"])

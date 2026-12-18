@@ -1,0 +1,86 @@
+# SLOs for agents, built only on the OpenTelemetry GenAI agent metrics (gen_ai.invoke_agent.*,
+# gen_ai.execute_tool.duration), so they work for any agent or framework that emits them, through any
+# gateway or none. agents/reference.py emits them; see agents/README.md.
+# Generate the Prometheus rules with `make slo`; never edit slo/rules/genai-agents.rules.yml by hand.
+version: "prometheus/v1"
+service: "genai-agents"
+labels:
+  pack: "agent-slo-pack"
+slos:
+  # A task the agent didn't finish: any invocation that ended with error.type, the gateway's refusals
+  # included (the user's task still didn't get done). Only outermost invocations count, so a failing
+  # sub-agent is counted once, through the task it belongs to.
+  - name: "task-success"
+    objective: 95
+    description: "95% of agent tasks finish without an error."
+    sli:
+      events:
+        error_query: >-
+          sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true",error_type!=""}[{{.window}}]))
+        total_query: >-
+          sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true"}[{{.window}}]))
+    alerting:
+      name: AgentTaskFailures
+      labels:
+        category: "availability"
+      annotations:
+        summary: "Agent tasks are failing faster than the error budget allows"
+        runbook: "slo/runbooks/agent-task-failures.md"
+      page_alert:
+        labels:
+          severity: "page"
+      ticket_alert:
+        labels:
+          severity: "ticket"
+
+  # A runaway: an invocation that made more than 8 tool calls. Loops cost money on every step and often
+  # end in a failure or a step limit much later, so they get their own SLO. 8 is a bucket boundary of the
+  # tool_calls histogram (1, 2, 4, 8, 16...); pick the one just above your agents' normal worst case.
+  - name: "runaway"
+    objective: 99
+    description: "99% of agent invocations make at most 8 tool calls."
+    sli:
+      events:
+        error_query: >-
+          sum(rate(gen_ai_invoke_agent_tool_calls_count[{{.window}}]))
+          -
+          sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le="8"}[{{.window}}]))
+        total_query: >-
+          sum(rate(gen_ai_invoke_agent_tool_calls_count[{{.window}}]))
+    alerting:
+      name: AgentRunaway
+      labels:
+        category: "cost"
+      annotations:
+        summary: "Agents are making more tool calls than normal: likely loops"
+        runbook: "slo/runbooks/agent-runaway.md"
+      page_alert:
+        labels:
+          severity: "page"
+      ticket_alert:
+        labels:
+          severity: "ticket"
+
+  # Failed tool calls. Agents usually retry them, so users feel them as slower, costlier tasks rather than
+  # failures, which is why this is a ticket. When they make tasks fail, task-success pages.
+  - name: "tool-call-success"
+    objective: 98
+    description: "98% of agent tool calls succeed."
+    sli:
+      events:
+        error_query: >-
+          sum(rate(gen_ai_execute_tool_duration_seconds_count{error_type!=""}[{{.window}}]))
+        total_query: >-
+          sum(rate(gen_ai_execute_tool_duration_seconds_count[{{.window}}]))
+    alerting:
+      name: AgentToolErrors
+      labels:
+        category: "availability"
+      annotations:
+        summary: "Agent tool calls are failing faster than the error budget allows"
+        runbook: "slo/runbooks/agent-tool-errors.md"
+      page_alert:
+        disable: true
+      ticket_alert:
+        labels:
+          severity: "ticket"
