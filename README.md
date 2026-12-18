@@ -3,9 +3,11 @@
 A cost-aware LLM routing gateway, the eval harness that proves it works, and an agent SLO pack
 that shows how to run it. Build, measure, operate.
 
-**Status: week 2 of 4 complete.** Done: provider adapters (OpenAI-compatible, Anthropic, mock), OTel traces and
-metrics, cost accounting, fixed-tier baselines, the eval runner, a heuristic router with escalation,
-retries, circuit breakers, failover, per-tenant budgets, and kill switches. Cache and SLOs land in weeks 3-4.
+**Start with the [teardown](teardown/README.md):** what the measurements and failure experiments showed, and what to
+check in your own system.
+
+**Status:** the gateway, eval harness, answer cache, SLO pack, chaos experiments and LiteLLM demo are built. Still
+open: the router on the held-out tasks, and runs with a larger frontier model.
 
 ## Routes
 
@@ -121,7 +123,8 @@ adds unit/type suffixes; the resulting Prometheus series include `gen_ai_client_
 The OTel GenAI semantic conventions are still in Development status. Every `gen_ai.*` name lives in
 `gateway/telemetry/names.py`; re-verify them against the upstream repo before publishing and record
 the version here: **verified against open-telemetry/semantic-conventions-genai `main` at e07e65d27b66
-(2026-12-16), checked 2026-12-17; none of the names used here is deprecated there**. Run/task ids go on spans only, never on metrics
+(2026-12-16), checked 2026-12-17; none of the names used here is deprecated there**. The agent names were checked
+2026-12-18 at be91a29. Run/task ids go on spans only, never on metrics
 (cardinality); a test enforces this.
 
 A request carrying a W3C `traceparent` header joins the caller's trace, so an agent's task, its gateway
@@ -253,7 +256,7 @@ deploy/    Dockerfile, compose, collector (with the LiteLLM bridge), prometheus,
 slo/       SLO specs, generated rules, ops alerts, promtool tests, runbooks, dashboards
 chaos/     fake upstream with switchable faults, experiment runner (timelines in chaos/results/)
 agents/    reference agent: tool-using, emits the GenAI agent metrics (make agent)
-teardown/  what-broke.md
+teardown/  README.md (findings), what-broke.md (failure log)
 ```
 
 ## Eval design notes
@@ -287,4 +290,4 @@ teardown/  what-broke.md
 | Week | Adds |
 |---|---|
 | 3 | Done: partitioned cache, skip rules, red-team set, shadow checks, streaming + time to first token. |
-| 4 | Done: SLO specs, burn-rate alerts, runbooks, dashboards, provider chaos tests, reference agent with fault modes, agent SLOs, LiteLLM demo. Next: per-call inference metrics, teardown write-up. |
+| 4 | Done: SLO specs, burn-rate alerts, runbooks, dashboards, provider chaos tests, reference agent with fault modes, agent SLOs, LiteLLM demo, per-call inference metrics, teardown write-up. Next: one-page case study, demo video. |
