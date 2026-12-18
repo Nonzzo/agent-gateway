@@ -220,3 +220,31 @@ Format per entry: date | what you expected | what happened | root cause | fix | 
 - **Fix:** the stack (used by `make agent` and `make chaos`) now refuses to start when either port is in use,
   with a test. The same command on free ports gave 80%, 20% and 30%.
 - **Detecting it:** a readiness check should prove it reached the process it started, not just any process.
+
+## 2026-12-18 | The "vendor-neutral" SLOs saw nothing from LiteLLM
+
+- **Expected:** the model-call SLOs, built only on OpenTelemetry GenAI metrics, work on LiteLLM as they are.
+- **Happened:** LiteLLM 1.114.1's model calls never appeared in them.
+- **Root cause:** the GenAI conventions are still in Development and changed: model calls moved from
+  `gen_ai.client.operation.duration` to `gen_ai.client.inference.duration`, and LiteLLM still emits the older
+  name. Its `error.type` values are exception class names (`InternalServerError`), which the conventions allow,
+  so "the caller's errors don't count" needs a mapping per source anyway.
+- **Fix:** a `transform/litellm` processor in the Collector copies LiteLLM's metrics to the current names and
+  maps its error classes ([deploy/litellm/README.md](../deploy/litellm/README.md)); `make litellm-demo` shows
+  the result, with tests on the mapping. "Vendor-neutral" means a pinned convention version plus a small
+  bridge per source, not zero work.
+- **Detecting it in prod:** a gateway that serves traffic but is missing from `job` values in the SLO's
+  queries. Checking which jobs appear in each SLI should be part of onboarding a new source.
+
+## 2026-12-18 | This gateway counts model calls per attempt; the conventions count per logical call
+
+- **Expected:** the gateway's `gen_ai.client.inference.duration` follows the conventions.
+- **Happened:** found while comparing with LiteLLM: the conventions define an inference call as the logical
+  operation "including automatic retries". The gateway records one data point per attempt, LiteLLM one per
+  request.
+- **Root cause:** the gateway's retries live in its caller, which records each attempt so that provider faults
+  stay visible even when a retry saves the request.
+- **Fix:** none yet. On this gateway, provider call availability measures attempts, so it reads worse than on
+  a conventions-following source with the same provider. Recording one data point per logical call, with
+  attempts kept on `gw.retries` and the per-attempt spans, is the next change.
+- **Detecting it:** the same provider showing a higher error ratio through one gateway than another.

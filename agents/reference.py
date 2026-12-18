@@ -84,6 +84,7 @@ class Outcome:
     tool_errors: int = 0
     inference_calls: int = 0
     cost_usd: float = 0.0
+    cost_reported: bool = False  # this gateway answers with a gw block; others (LiteLLM) don't
     seconds: float = 0.0
 
 
@@ -134,9 +135,11 @@ class GatewayError(Exception):
 
 class Agent:
     def __init__(self, gateway: httpx.AsyncClient, tools: httpx.AsyncClient, tel: AgentTelemetry, *,
-                 route: str = "small_only", tenant: str = AGENT_NAME, max_tool_calls: int = MAX_TOOL_CALLS):
+                 route: str = "small_only", tenant: str = AGENT_NAME, max_tool_calls: int = MAX_TOOL_CALLS,
+                 model: str | None = None):
         self.gateway, self.tools, self.tel = gateway, tools, tel
         self.route, self.tenant, self.max_tool_calls = route, tenant, max_tool_calls
+        self.model = model  # this gateway picks the model itself; others (LiteLLM) need one named
 
     async def _model(self, task: Task, messages: list[dict], out: Outcome) -> str:
         headers = {"x-gw-route": self.route, "x-gw-tenant": self.tenant, "x-gw-task-id": task.id,
@@ -145,7 +148,8 @@ class Agent:
         out.inference_calls += 1
         try:
             r = await self.gateway.post("/v1/chat/completions", headers=headers,
-                                        json={"messages": messages, "max_tokens": 200})
+                                        json={"messages": messages, "max_tokens": 200,
+                                              **({"model": self.model} if self.model else {})})
         except httpx.TimeoutException as exc:
             raise GatewayError("timeout") from exc
         except httpx.HTTPError as exc:
@@ -158,7 +162,9 @@ class Agent:
             raise GatewayError(detail.get("error_type", str(r.status_code)) if isinstance(detail, dict)
                                else str(r.status_code))
         body = r.json()
-        out.cost_usd += (body.get("gw") or {}).get("cost_usd") or 0.0
+        if "gw" in body:
+            out.cost_reported = True
+            out.cost_usd += body["gw"].get("cost_usd") or 0.0
         return body["choices"][0]["message"]["content"]
 
     async def _tool(self, name: str, args: dict, out: Outcome) -> dict:
@@ -263,7 +269,8 @@ class Summary:
                  f"tool calls: {calls}, failed: {sum(o.tool_errors for o in done)}"
                  + (f" ({sum(o.tool_errors for o in done) / calls:.0%})" if calls else ""),
                  f"model calls per task: {sum(o.inference_calls for o in done) / len(done):.1f}",
-                 f"cost per task: ${sum(o.cost_usd for o in done) / len(done):.6f} (mock prices)",
+                 (f"cost per task: ${sum(o.cost_usd for o in done) / len(done):.6f} (mock prices)"
+                  if any(o.cost_reported for o in done) else "cost per task: not reported by this gateway"),
                  f"median task time: {sorted(o.seconds for o in done)[len(done) // 2]:.2f}s"]
         if errors:
             lines.append("failures: " + ", ".join(f"{k} {v}" for k, v in sorted(errors.items())))
@@ -293,7 +300,9 @@ async def run_tasks(agent: Agent, *, tasks: int | None, duration_s: float | None
 async def _main(args) -> Summary:
     tools_base = args.tools.rstrip("/")
     upstream = tools_base.rsplit("/tools", 1)[0]
-    async with httpx.AsyncClient(base_url=args.gateway, timeout=60) as gw, \
+    key = os.environ.get("GATEWAY_API_KEY")  # from the environment, so it stays out of shell history
+    auth = {"authorization": f"Bearer {key}"} if key else {}
+    async with httpx.AsyncClient(base_url=args.gateway, timeout=60, headers=auth) as gw, \
             httpx.AsyncClient(base_url=tools_base, timeout=10) as tools:
         if args.loop_rate is not None or args.tool_error_rate is not None:
             model_fault = {"mode": "loop", "rate": args.loop_rate} if args.loop_rate else {"mode": "ok"}
@@ -303,7 +312,7 @@ async def _main(args) -> Summary:
             print(f"faults set: model {model_fault}, tools {tool_fault}")
         tel = AgentTelemetry()
         try:
-            agent = Agent(gw, tools, tel, route=args.route, tenant=args.tenant)
+            agent = Agent(gw, tools, tel, route=args.route, tenant=args.tenant, model=args.model)
             return await run_tasks(agent, tasks=None if args.duration_s else args.tasks,
                                    duration_s=args.duration_s, concurrency=args.concurrency, rate=args.rate)
         finally:
@@ -317,6 +326,8 @@ def main() -> int:
     ap.add_argument("--gateway", default="http://127.0.0.1:8100")
     ap.add_argument("--tools", default="http://127.0.0.1:8101/tools")
     ap.add_argument("--route", default="small_only")
+    ap.add_argument("--model", help="model name to send, for gateways that need one (LiteLLM); GATEWAY_API_KEY "
+                                    "in the environment is sent as a bearer token")
     ap.add_argument("--tenant", default=AGENT_NAME)
     ap.add_argument("--tasks", type=int, default=20)
     ap.add_argument("--duration-s", type=float, help="run for this long instead of a number of tasks")

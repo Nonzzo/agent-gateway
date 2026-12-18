@@ -1,0 +1,19 @@
+# LiteLLM proxy for `make litellm-demo` (chaos/litellm_demo.py), checked with LiteLLM 1.114.1.
+# One model, served by the fake upstream on the host (chaos/upstream.py, port 8101).
+model_list:
+  - model_name: chaos-model
+    litellm_params:
+      model: openai/chaos-model
+      api_base: http://host.docker.internal:8101/v1
+      api_key: not-a-real-key         # the fake upstream ignores it
+litellm_settings:
+  callbacks: ["otel"]                 # metrics also need LITELLM_OTEL_V2 and LITELLM_OTEL_INTEGRATION_ENABLE_METRICS
+callback_settings:
+  otel:
+    attributes:
+      # Without this list LiteLLM puts per-request fields on its metrics: a new time series per request,
+      # which Prometheus can't take a rate of. error.type is added after the filter.
+      include_list:
+        - gen_ai.operation.name
+        - gen_ai.provider.name
+        - gen_ai.request.model

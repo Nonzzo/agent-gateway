@@ -1,4 +1,4 @@
-.PHONY: install test serve serve-otel chaos agent verify tasks baseline-mock report up down embeddings slo slo-check dashboards dashboards-check
+.PHONY: install test serve serve-otel chaos agent litellm-demo verify tasks baseline-mock report up down embeddings slo slo-check dashboards dashboards-check
 
 install:
 	pip install -e ".[dev]"
@@ -80,3 +80,8 @@ LOOP ?= 0
 TOOL_ERRORS ?= 0
 agent:
 	python -m agents.reference --demo --duration-s $(DURATION) --rate 1 --loop-rate $(LOOP) --tool-error-rate $(TOOL_ERRORS)
+
+# The vendor-neutral SLO pack against LiteLLM (make up first): LiteLLM in Docker on port 4000, the fake upstream
+# on 8101, the reference agent through LiteLLM in three phases (about 3 minutes). Free: every model is fake.
+litellm-demo:
+	python -m chaos.litellm_demo

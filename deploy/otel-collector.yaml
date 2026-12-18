@@ -7,6 +7,29 @@ receivers:
         endpoint: 0.0.0.0:4317
 processors:
   batch: {}
+  # Bridge for LiteLLM (deploy/litellm/): it emits an older version of the GenAI conventions. Copies its
+  # metrics to the names the vendor-neutral SLO pack queries, and maps its exception class names onto the
+  # pack's error types. Only touches telemetry from service.name "litellm"; the originals are kept.
+  transform/litellm:
+    error_mode: ignore
+    metric_statements:
+      - context: metric
+        statements:
+          - copy_metric(name="gen_ai.client.inference.duration") where name == "gen_ai.client.operation.duration" and resource.attributes["service.name"] == "litellm"
+          - copy_metric(name="gen_ai.client.inference.time_to_first_chunk") where name == "gen_ai.server.time_to_first_token" and resource.attributes["service.name"] == "litellm"
+      - context: datapoint
+        conditions:
+          - resource.attributes["service.name"] == "litellm" and metric.name == "gen_ai.client.inference.duration" and attributes["error.type"] != nil
+        statements:
+          - set(attributes["error.type"], "server_error") where IsMatch(attributes["error.type"], "^(InternalServerError|ServiceUnavailableError|BadGatewayError|APIError)$")
+          - set(attributes["error.type"], "rate_limit") where IsMatch(attributes["error.type"], "^(RateLimitError|RequestOverDeploymentTpmError|SyncRequestOverDeploymentTpmError)$")
+          - set(attributes["error.type"], "timeout") where attributes["error.type"] == "Timeout"
+          - set(attributes["error.type"], "connection_error") where attributes["error.type"] == "APIConnectionError"
+          - set(attributes["error.type"], "bad_response") where attributes["error.type"] == "APIResponseValidationError"
+          - set(attributes["error.type"], "account_error") where IsMatch(attributes["error.type"], "^(AuthenticationError|DeploymentCredentialAuthenticationError|PermissionDeniedError|PaymentRequiredError)$")
+          - set(attributes["error.type"], "unsupported_parameter") where attributes["error.type"] == "UnsupportedParamsError"
+          # The caller's mistakes, and LiteLLM's own budget refusals: not the provider's fault.
+          - set(attributes["error.type"], "client_error") where IsMatch(attributes["error.type"], "^(BadRequestError|NotFoundError|UnprocessableEntityError|ContextWindowExceededError|ContentPolicyViolationError|RejectedRequestError|InvalidRequestError|CallerCredentialAuthenticationError|CallerCredentialRateLimitError|MalformedRequestFieldError|BudgetExceededError)$")
 exporters:
   otlp/jaeger:
     endpoint: jaeger:4317
@@ -23,5 +46,5 @@ service:
       exporters: [otlp/jaeger]
     metrics:
       receivers: [otlp]
-      processors: [batch]
+      processors: [transform/litellm, batch]
       exporters: [prometheus]

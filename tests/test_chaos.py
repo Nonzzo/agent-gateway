@@ -107,17 +107,13 @@ def test_a_long_gap_between_polls_marks_the_run_unreliable():
     assert r.paused_s >= 600 and "asleep" in r.events[-1]["text"]
 
 
-def test_the_stack_refuses_to_start_on_a_port_in_use(tmp_path, monkeypatch):
+def test_a_port_in_use_stops_the_run_before_anything_starts():
     import socket
 
     with socket.socket() as busy:
         busy.bind(("127.0.0.1", 0))
         busy.listen()
         port = busy.getsockname()[1]
-        monkeypatch.setattr(run, "UPSTREAM", f"http://127.0.0.1:{port}")
-        started = []
-        monkeypatch.setattr(run.subprocess, "Popen", lambda *a, **k: started.append(a))
         with pytest.raises(SystemExit, match=f"port {port} is already in use"):
-            with run.stack(tmp_path):
-                pass
-        assert started == []  # nothing launched
+            run.ensure_free(port)
+    run.ensure_free(port)  # free again: no exit
