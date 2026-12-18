@@ -13,8 +13,10 @@ It costs nothing: every model is fake. Its errors do land in the local Prometheu
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -348,6 +350,37 @@ def _wait_up(url: str, what: str, proc: subprocess.Popen, timeout_s: float = 20)
     sys.exit(f"{what} did not start at {url}")
 
 
+@contextlib.contextmanager
+def stack(logs: Path):
+    """The fake upstream on 8101 and a gateway on 8100 using config/gateway.chaos.yaml, stopped on exit.
+    Telemetry goes to OTEL_EXPORTER_OTLP_ENDPOINT, by default the local collector."""
+    for url in (UPSTREAM, GATEWAY):
+        port = int(url.rsplit(":", 1)[1])
+        with socket.socket() as sock:
+            if sock.connect_ex(("127.0.0.1", port)) == 0:
+                # Something else would answer the health checks and get this run's traffic and faults.
+                sys.exit(f"port {port} is already in use: is another `make agent` or `make chaos` still running?")
+    logs.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "GW_CONFIG": str(ROOT / "config/gateway.chaos.yaml"),
+           "OTEL_EXPORTER_OTLP_ENDPOINT": os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318")}
+    env.pop("GW_ENV_FILE", None)
+    uvicorn = [sys.executable, "-m", "uvicorn", "--log-level", "warning"]
+    procs = []
+    try:
+        procs.append(subprocess.Popen(uvicorn + ["chaos.upstream:app", "--port", "8101"], cwd=ROOT,
+                                      stdout=open(logs / "upstream.log", "w"), stderr=subprocess.STDOUT))
+        _wait_up(f"{UPSTREAM}/chaos", "chaos upstream", procs[-1])
+        procs.append(subprocess.Popen(uvicorn + ["gateway.main:app", "--port", "8100"], cwd=ROOT, env=env,
+                                      stdout=open(logs / "gateway.log", "w"), stderr=subprocess.STDOUT))
+        _wait_up(f"{GATEWAY}/healthz", "gateway", procs[-1])
+        yield
+    finally:
+        for p in procs:
+            p.terminate()
+        for p in procs:
+            p.wait(timeout=10)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("experiment", nargs="?", choices=sorted(EXPERIMENTS))
@@ -371,27 +404,9 @@ def main() -> int:
     except httpx.HTTPError:
         sys.exit(f"Prometheus is not reachable at {args.prometheus}: run `make up`")
 
-    logs = ROOT / "chaos" / "results" / "logs"
-    logs.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, "GW_CONFIG": str(ROOT / "config/gateway.chaos.yaml"),
-           "OTEL_EXPORTER_OTLP_ENDPOINT": os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318")}
-    env.pop("GW_ENV_FILE", None)
-    uvicorn = [sys.executable, "-m", "uvicorn", "--log-level", "warning"]
-    procs = []
-    try:
-        procs.append(subprocess.Popen(uvicorn + ["chaos.upstream:app", "--port", "8101"], cwd=ROOT,
-                                      stdout=open(logs / "upstream.log", "w"), stderr=subprocess.STDOUT))
-        _wait_up(f"{UPSTREAM}/chaos", "chaos upstream", procs[-1])
-        procs.append(subprocess.Popen(uvicorn + ["gateway.main:app", "--port", "8100"], cwd=ROOT, env=env,
-                                      stdout=open(logs / "gateway.log", "w"), stderr=subprocess.STDOUT))
-        _wait_up(f"{GATEWAY}/healthz", "gateway", procs[-1])
+    with stack(ROOT / "chaos" / "results" / "logs"):
         run = Run(args.experiment, EXPERIMENTS[args.experiment], args.prometheus, args.grafana)
         return 0 if run.execute(args.baseline_s, args.detect_timeout_s, args.recover_timeout_s) else 1
-    finally:
-        for p in procs:
-            p.terminate()
-        for p in procs:
-            p.wait(timeout=10)
 
 
 if __name__ == "__main__":

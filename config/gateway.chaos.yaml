@@ -27,3 +27,4 @@ reliability:                             # defaults, with shorter waits so a run
   breaker: {window_s: 60, min_calls: 5, failure_rate: 0.5, open_s: 30}
 tenants:
   chaos: {}
+  reference-agent: {}                   # agents/reference.py

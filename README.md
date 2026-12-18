@@ -124,6 +124,10 @@ the version here: **verified against open-telemetry/semantic-conventions-genai `
 (2026-12-16), checked 2026-12-17; none of the names used here is deprecated there**. Run/task ids go on spans only, never on metrics
 (cardinality); a test enforces this.
 
+A request carrying a W3C `traceparent` header joins the caller's trace, so an agent's task, its gateway
+requests and the provider calls under them show up as one trace. The reference agent does this
+([agents/README.md](agents/README.md)).
+
 ## Streaming
 
 `"stream": true` returns OpenAI-style server-sent events (`chat.completion.chunk`, then `data: [DONE]`). The
@@ -239,7 +243,8 @@ evals/     tasks/ (generator + family_a.jsonl), runner/ (checks, stats, run, rep
 deploy/    Dockerfile, compose, collector, prometheus, grafana provisioning
 slo/       SLO specs, generated rules, ops alerts, promtool tests, runbooks, dashboards
 chaos/     fake upstream with switchable faults, experiment runner (timelines in chaos/results/)
-agents/    week 4 stub              teardown/   what-broke.md
+agents/    reference agent: tool-using, emits the GenAI agent metrics (make agent)
+teardown/  what-broke.md
 ```
 
 ## Eval design notes
@@ -273,4 +278,4 @@ agents/    week 4 stub              teardown/   what-broke.md
 | Week | Adds |
 |---|---|
 | 3 | Done: partitioned cache, skip rules, red-team set, shadow checks, streaming + time to first token. |
-| 4 | Done: SLO specs, burn-rate alerts, runbooks, dashboards, provider chaos tests. Next: reference agent, LiteLLM demo, teardown write-up. |
+| 4 | Done: SLO specs, burn-rate alerts, runbooks, dashboards, provider chaos tests, reference agent with fault modes. Next: agent SLOs, LiteLLM demo, teardown write-up. |

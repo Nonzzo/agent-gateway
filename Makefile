@@ -1,4 +1,4 @@
-.PHONY: install test serve serve-otel chaos verify tasks baseline-mock report up down embeddings slo slo-check dashboards dashboards-check
+.PHONY: install test serve serve-otel chaos agent verify tasks baseline-mock report up down embeddings slo slo-check dashboards dashboards-check
 
 install:
 	pip install -e ".[dev]"
@@ -70,3 +70,13 @@ dashboards-check:
 EXP ?= provider-errors
 chaos:
 	$(shell command -v caffeinate >/dev/null && echo caffeinate -i) python -m chaos.run $(EXP)
+
+# The reference agent (agents/reference.py) with its own fake upstream and gateway (ports 8101 and 8100), its
+# telemetry sent to the local stack: 4 workers, one task a second each, for DURATION seconds. Steady traffic,
+# because Prometheus rate() needs two samples of a series and a short run exports only once.
+# LOOP and TOOL_ERRORS are the shares of tasks and tool calls to break.
+DURATION ?= 120
+LOOP ?= 0
+TOOL_ERRORS ?= 0
+agent:
+	python -m agents.reference --demo --duration-s $(DURATION) --rate 1 --loop-rate $(LOOP) --tool-error-rate $(TOOL_ERRORS)
