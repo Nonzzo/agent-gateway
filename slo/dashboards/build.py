@@ -130,9 +130,14 @@ def dashboard(uid: str, title: str, description: str, panels: list[dict], variab
     return {"uid": uid, "title": title, "description": description, "tags": ["agent-slo-pack"],
             "timezone": "utc", "schemaVersion": 39, "version": 1, "editable": True,
             "time": {"from": "now-6h", "to": "now"}, "refresh": "30s",
-            "templating": {"list": variables}, "annotations": {"list": []},
+            "templating": {"list": variables}, "annotations": {"list": [CHAOS_ANNOTATIONS]},
             "panels": layout(panels)}
 
+
+# Events that chaos/run.py posts to Grafana: fault injected, alert pending and firing, fault removed.
+CHAOS_ANNOTATIONS = {"name": "Chaos experiments", "enable": True, "iconColor": "red",
+                     "datasource": {"type": "grafana", "uid": "-- Grafana --"},
+                     "target": {"type": "tags", "tags": ["chaos"], "limit": 100, "matchAny": False}}
 
 BREAKER_MAPPINGS = [{"type": "value", "options": {
     "0": {"text": "closed", "color": "green"}, "1": {"text": "half-open", "color": "yellow"},

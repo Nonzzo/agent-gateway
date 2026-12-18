@@ -1,0 +1,29 @@
+# Chaos experiments (python -m chaos.run). The small tier calls chaos/upstream.py, a fake OpenAI-style API
+# whose faults are switched at runtime; the others are the built-in mock. Prices are MOCK numbers.
+default_route: routed
+pricing_as_of: "mock"
+tiers:
+  small:
+    provider: openai_compat
+    provider_name: chaos-upstream
+    model: chaos-model
+    base_url: http://127.0.0.1:8101/v1
+    timeout_s: 30
+    fallback: frontier                   # `routed` requests fail over here; fixed routes don't
+    price_in_per_mtok: 0.15
+    price_out_per_mtok: 0.60
+  small_thinking:
+    provider: mock
+    model: mock-small-thinking
+    price_in_per_mtok: 0.15
+    price_out_per_mtok: 0.60
+  frontier:
+    provider: mock
+    model: mock-frontier
+    price_in_per_mtok: 3.0
+    price_out_per_mtok: 15.0
+reliability:                             # defaults, with shorter waits so a run takes minutes
+  retry: {max_attempts: 3, base_delay_s: 0.1, max_delay_s: 1, budget_s: 5}
+  breaker: {window_s: 60, min_calls: 5, failure_rate: 0.5, open_s: 30}
+tenants:
+  chaos: {}

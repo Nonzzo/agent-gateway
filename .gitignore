@@ -6,6 +6,7 @@ __pycache__/
 config/gateway.yaml
 evals/results/*
 !evals/results/.gitkeep
+chaos/results/
 
 # private project context for Claude Code; never commit
 HANDOVER.md
