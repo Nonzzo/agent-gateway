@@ -8,6 +8,7 @@ The response carries an extra "gw" block (tier, cost, latency, trace id) so the 
 harness can account for cost without scraping telemetry.
 """
 import base64
+import contextlib
 import hmac
 import json
 import logging
@@ -16,9 +17,10 @@ import os
 import time
 import uuid
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from opentelemetry.trace import SpanKind, Status, StatusCode
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from pydantic import BaseModel, Field
 
 from ..cache import AnswerCache, Embedder, Lookup, ShadowChecker, bypass_reason, partition_key, stricter
@@ -125,6 +127,7 @@ def _build_embedder(cfg: GatewayConfig, timeout_s: float) -> Embedder:
 def create_app(cfg: GatewayConfig | None = None, telemetry: Telemetry | None = None,
                providers: dict[str, Provider] | None = None, embedder: Embedder | None = None) -> FastAPI:
     cfg = cfg or load_config()
+    own_telemetry = telemetry is None
     tel = telemetry or Telemetry()
     providers = providers or build_providers(cfg)
     store = Store(cfg.state_path)
@@ -142,7 +145,13 @@ def create_app(cfg: GatewayConfig | None = None, telemetry: Telemetry | None = N
             # Answers are longer than questions and no client is waiting, so allow more time.
             shadow = ShadowChecker(cfg.cache.shadow, caller, embedder or _build_embedder(cfg, 15.0),
                                    ledger, switches, tel)
-    app = FastAPI(title="agent-gateway")
+    @contextlib.asynccontextmanager
+    async def lifespan(_app):
+        yield
+        if own_telemetry:
+            tel.shutdown()  # sends the spans and metrics still batched, which a stop would otherwise lose
+
+    app = FastAPI(title="agent-gateway", lifespan=lifespan)
 
     @app.get("/healthz")
     async def healthz():
@@ -210,6 +219,7 @@ def create_app(cfg: GatewayConfig | None = None, telemetry: Telemetry | None = N
     @app.post("/v1/chat/completions")
     async def chat_completions(
         body: ChatCompletionRequest,
+        request: Request,
         background: BackgroundTasks,
         x_gw_route: str | None = Header(default=None),
         x_gw_run_id: str | None = Header(default=None),
@@ -243,7 +253,10 @@ def create_app(cfg: GatewayConfig | None = None, telemetry: Telemetry | None = N
         handed_off = False
         root = None
         try:
-            with tel.tracer.start_as_current_span("gateway.request", kind=SpanKind.SERVER, end_on_exit=False) as root:
+            # A caller's W3C traceparent makes this request part of its trace (an agent run, say).
+            parent = TraceContextTextMapPropagator().extract(request.headers)
+            with tel.tracer.start_as_current_span("gateway.request", context=parent, kind=SpanKind.SERVER,
+                                                  end_on_exit=False) as root:
                 root.set_attribute(n.GEN_AI_CONVERSATION_ID, run_id)
                 root.set_attribute(n.GW_TENANT, tenant)
                 root.set_attribute(n.GW_ROUTE_MODE, mode)

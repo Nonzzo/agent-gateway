@@ -185,3 +185,38 @@ Format per entry: date | what you expected | what happened | root cause | fix | 
 - **Root cause:** the Mac slept on battery for about 95 minutes, pausing the run and Prometheus in OrbStack.
 - **Fix:** `make chaos` runs under `caffeinate -i`, and the runner marks a run failed when a 10 s poll takes
   over a minute.
+
+## 2026-12-18 | A short agent run left no rate in Prometheus
+
+- **Expected:** after 40 reference-agent tasks, the task success SLI query shows 90%.
+- **Happened:** every `rate()` and `increase()` query on the agent metrics returned NaN, while the raw counts
+  were right.
+- **Root cause:** the OTel SDK gives every process its own `service.instance.id`, which becomes the
+  Prometheus `instance` label, so each run starts new series. `rate()` can't see a series' first value (the
+  same blind spot as the first failover above), and a run under a second exports only that first value, at exit.
+  Short-lived agent processes (batch jobs, CLI runs) all have this problem.
+- **Fix:** `make agent` sends steady traffic for 2 minutes (4 workers, a task a second each), so only the first
+  5 s export is lost; the SLIs then read exactly 0.90 success, 0.10 loop rate and 0.20 tool errors, matching
+  the injected faults. For real short-lived agents, the counts need to outlive the process, for example by
+  aggregating in the Collector without the instance label. Not tried here.
+- **Detecting it in prod:** agent SLIs that are NaN or blank while `*_count` series exist.
+
+## 2026-12-18 | The gateway lost its last seconds of telemetry when it stopped
+
+- **Expected:** the gateway's spans for the agent's last tasks appear in Jaeger under the agent's trace.
+- **Happened:** none of them did; the agent's own spans were there.
+- **Root cause:** spans and metrics are batched and sent every few seconds, and the app had no shutdown hook,
+  so a stop dropped whatever was still batched. Every restart or deploy lost up to 5 s of telemetry.
+- **Fix:** a lifespan hook flushes the gateway's own telemetry when it stops (with a test).
+- **Detecting it in prod:** traces whose child services are missing around deploy times.
+
+## 2026-12-18 | Two demo runs shared one stack, and the second measured the first
+
+- **Expected:** `make agent LOOP=0.2 TOOL_ERRORS=0.3` gives 80% success, 20% loops, 30% failed tool calls.
+- **Happened:** 53% success, 12% loops and 166 tasks failed with `connection_error`.
+- **Root cause:** ports 8100 and 8101 were already in use, so the run's own upstream and gateway failed to
+  start. The readiness check got an answer from whatever held the ports and took it as success. The leading
+  guess is an earlier run that was still going: its gateway then served this run's traffic until it stopped.
+- **Fix:** the stack (used by `make agent` and `make chaos`) now refuses to start when either port is in use,
+  with a test. The same command on free ports gave 80%, 20% and 30%.
+- **Detecting it:** a readiness check should prove it reached the process it started, not just any process.

@@ -116,3 +116,22 @@ def test_cache_and_truncation_surface_in_response_and_span(cfg, telemetry, span_
     assert gw["cost_usd"] == pytest.approx(expected)
     chat = next(s for s in span_exporter.get_finished_spans() if s.name.startswith("chat "))
     assert chat.attributes["gw.truncated"] is True and chat.attributes["gw.usage.cached_input_tokens"] == 800
+
+
+def test_stopping_the_app_flushes_its_own_telemetry_only(cfg, telemetry, monkeypatch):
+    from gateway.api import app as app_module
+
+    shut = []
+    monkeypatch.setattr(telemetry, "shutdown", lambda: shut.append("given"))
+    with TestClient(create_app(cfg, telemetry)):
+        pass
+    assert shut == []  # a caller's telemetry is the caller's to stop
+
+    class Own(type(telemetry)):
+        def shutdown(self):
+            shut.append("own")
+
+    monkeypatch.setattr(app_module, "Telemetry", lambda: Own(from_env=False))
+    with TestClient(create_app(cfg)):
+        pass
+    assert shut == ["own"]

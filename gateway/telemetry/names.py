@@ -27,6 +27,20 @@ METRIC_CACHE_READ_TOKENS = "gen_ai.client.inference.usage.cache_read.input_token
 # included) to the first chunk carrying output, reasoning included. Streaming calls only.
 METRIC_TIME_TO_FIRST_CHUNK = "gen_ai.client.inference.time_to_first_chunk"
 
+# Agents (agents/reference.py), checked 2026-12-18 in open-telemetry/semantic-conventions-genai at be91a29
+# (status: Development): the gen_ai.invoke_agent.internal and gen_ai.execute_tool spans and their metrics.
+GEN_AI_AGENT_NAME = "gen_ai.agent.name"
+GEN_AI_AGENT_INVOCATION_ROOT = "gen_ai.agent.invocation.root"  # set only on the outermost invocation
+GEN_AI_TOOL_NAME = "gen_ai.tool.name"
+GEN_AI_TOOL_TYPE = "gen_ai.tool.type"  # "function": the agent calls it itself
+METRIC_AGENT_DURATION = "gen_ai.invoke_agent.duration"  # with error.type when the invocation failed
+METRIC_AGENT_TOOL_CALLS = "gen_ai.invoke_agent.tool_calls"  # per invocation, failed calls included
+METRIC_AGENT_INFERENCE_CALLS = "gen_ai.invoke_agent.inference_calls"  # per invocation, one per logical call
+METRIC_TOOL_DURATION = "gen_ai.execute_tool.duration"  # with error.type when the tool call failed
+AGENT_DURATION_BUCKETS = [0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800, 3600, 7200, 21600,
+                          43200, 86400]
+AGENT_CALL_COUNT_BUCKETS = [1, 2, 4, 8, 16, 32, 64, 128]
+
 # --- gateway-specific ---
 GW_TENANT = "gw.tenant"
 GW_TASK_ID = "gw.task.id"  # span-only: too high-cardinality for metrics

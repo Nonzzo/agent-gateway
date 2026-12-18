@@ -18,7 +18,9 @@ dashboards, like a real incident would.
 
 - **[upstream.py](upstream.py)**: a fake OpenAI-compatible API with faults you switch at runtime: HTTP errors
   (500, 503, 429...) or a wait before the first byte, for a set share of calls. It sits *outside* the gateway,
-  so the same faults can be pointed at any gateway or SDK, LiteLLM included.
+  so the same faults can be pointed at any gateway or SDK, LiteLLM included. It also plays the model and the
+  tools for the [reference agent](../agents/README.md), with two more faults: `loop` (a share of agent tasks
+  never finish) and tool errors (`PUT /chaos/tools`).
 
   ```
   curl -X PUT localhost:8101/chaos -H 'content-type: application/json' -d '{"mode": "error", "rate": 0.6, "status": 500}'
