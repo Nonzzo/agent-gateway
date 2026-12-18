@@ -11,9 +11,12 @@ One page per alert. Every alert in `../rules/` links to its page through its `ru
 | [cache-wrong-hits.md](cache-wrong-hits.md) | `GatewayCacheWrongHits` | ticket |
 | [tenant-budget.md](tenant-budget.md) | `GatewayTenantBudgetNearlySpent`, `GatewayTenantSpendingTooFast` | ticket |
 | [kill-switch-left-on.md](kill-switch-left-on.md) | `GatewayKillSwitchLeftOn` | ticket |
+| [agent-task-failures.md](agent-task-failures.md) | `AgentTaskFailures` | page, ticket |
+| [agent-runaway.md](agent-runaway.md) | `AgentRunaway` | page, ticket |
+| [agent-tool-errors.md](agent-tool-errors.md) | `AgentToolErrors` | ticket |
 
-`provider-call-errors.md` and `slow-first-token.md` start with checks that use only OpenTelemetry GenAI
-metrics, so they work for any gateway or SDK that emits them. The sections marked *agent-gateway* use
+`provider-call-errors.md`, `slow-first-token.md` and the three `agent-*` pages start with checks that use
+only OpenTelemetry GenAI metrics, so they work for any gateway, SDK or agent framework that emits them. The sections marked *agent-gateway* use
 this gateway's admin API.
 
 ## Before you start
