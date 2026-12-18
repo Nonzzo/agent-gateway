@@ -1,4 +1,4 @@
-.PHONY: install test serve verify tasks baseline-mock report up down embeddings slo slo-check dashboards dashboards-check
+.PHONY: install test serve serve-otel chaos verify tasks baseline-mock report up down embeddings slo slo-check dashboards dashboards-check
 
 install:
 	pip install -e ".[dev]"
@@ -8,6 +8,11 @@ test:
 
 serve:
 	GW_ENV_FILE=.env uvicorn gateway.main:app --reload --reload-include '*.yaml' --port 8000
+
+# The same, sending traces and metrics to the compose stack's OTel Collector (make up), so Prometheus,
+# the SLO alerts and the dashboards see this gateway.
+serve-otel:
+	OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 $(MAKE) serve
 
 tasks:
 	python -m evals.tasks.generate_family_a
@@ -58,3 +63,10 @@ dashboards:
 # Run every dashboard query against the local Prometheus.
 dashboards-check:
 	python slo/dashboards/build.py --check http://localhost:9090
+
+# A chaos experiment against the local stack (make up first): EXP=provider-errors | failover | slow-first-token.
+# Starts its own fake upstream and gateway on ports 8101 and 8100. Free: every model is fake.
+# On macOS it runs under caffeinate, so the laptop doesn't sleep through the timeline.
+EXP ?= provider-errors
+chaos:
+	$(shell command -v caffeinate >/dev/null && echo caffeinate -i) python -m chaos.run $(EXP)

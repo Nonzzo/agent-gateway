@@ -215,6 +215,21 @@ stack's Prometheus loads them. Every alert links to a runbook in [slo/runbooks/]
 what it means, what to check, likely causes and the kill switch or config change that fixes each.
 `make dashboards` regenerates the dashboards. Details in [slo/README.md](slo/README.md).
 
+## Chaos experiments
+
+`make chaos EXP=provider-errors` (or `failover`, `slow-first-token`) injects a fault through a fake
+OpenAI-compatible upstream, records when each alert fired, runs the runbook's first checks, removes the fault
+and records when the page cleared. Every model is fake, so a run is free. From the first runs:
+
+| Experiment | Clients saw | Fired after the fault | Cleared after the fix |
+|---|---|---|---|
+| 60% of calls fail, no failover | 72% errors | ticket 1m 10s, page 2m 10s | page 30m 23s |
+| half the streams 6 s slow | p95 first token 7.7 s | ticket 1m 40s, page 12m 51s | page 1m 00s |
+| every call fails, failover on | no errors | ticket 1m 20s, no page | |
+
+Why the breaker made 60% failures a 72% outage, and why the page outlived the incident by 30 minutes:
+[chaos/README.md](chaos/README.md).
+
 ## Layout
 
 ```
@@ -223,7 +238,8 @@ gateway/   api, router, providers (openai_compat, anthropic, mock), telemetry, c
 evals/     tasks/ (generator + family_a.jsonl), runner/ (checks, stats, run, report, cli), cache/ (red-team set)
 deploy/    Dockerfile, compose, collector, prometheus, grafana provisioning
 slo/       SLO specs, generated rules, ops alerts, promtool tests, runbooks, dashboards
-agents/ chaos/   week 4 stubs      teardown/   what-broke.md
+chaos/     fake upstream with switchable faults, experiment runner (timelines in chaos/results/)
+agents/    week 4 stub              teardown/   what-broke.md
 ```
 
 ## Eval design notes
@@ -257,4 +273,4 @@ agents/ chaos/   week 4 stubs      teardown/   what-broke.md
 | Week | Adds |
 |---|---|
 | 3 | Done: partitioned cache, skip rules, red-team set, shadow checks, streaming + time to first token. |
-| 4 | Done: SLO specs, burn-rate alerts, runbooks and dashboards. Next: chaos tests, reference agent, LiteLLM demo, teardown write-up. |
+| 4 | Done: SLO specs, burn-rate alerts, runbooks, dashboards, provider chaos tests. Next: reference agent, LiteLLM demo, teardown write-up. |

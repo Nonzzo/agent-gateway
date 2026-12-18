@@ -47,7 +47,25 @@
     ]
   },
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "name": "Chaos experiments",
+        "enable": true,
+        "iconColor": "red",
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "target": {
+          "type": "tags",
+          "tags": [
+            "chaos"
+          ],
+          "limit": 100,
+          "matchAny": false
+        }
+      }
+    ]
   },
   "panels": [
     {

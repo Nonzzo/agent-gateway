@@ -153,3 +153,35 @@ Format per entry: date | what you expected | what happened | root cause | fix | 
   per series.
 - **Detecting it in prod:** `increase(x[1h])` is 0 while the raw counter `x` is above 0 and its series is younger
   than the window.
+
+## 2026-12-18 | The page stayed open 30 minutes after users were fine
+
+- **Expected:** after a 2-minute provider outage, the page clears within minutes of the fix.
+- **Happened:** in the `provider-errors` chaos run, clients stopped seeing errors 4 s after the fix, and
+  `GatewayRequestErrors` (page) cleared 30m 23s later.
+- **Root cause:** not a bug. Sloth's 6x page fires on a 30-minute window and a 6-hour window together, and
+  stays on until both are back under 6x the budget. The outage's errors kept the 30-minute window above it
+  until they aged out.
+- **Fix:** documented in [request-errors.md](../slo/runbooks/request-errors.md) with the check that tells the
+  two apart (`rate(...{gw_outcome="error"}[5m])` back at 0), so an on-call engineer doesn't hunt for a second fault.
+- **Detecting it in prod:** a page whose 5-minute error ratio is 0.
+
+## 2026-12-18 | The breaker made a 60% fault look like a 72% outage
+
+- **Expected:** with 3 tries, 60% failed calls leave about 22% failed requests (0.6³).
+- **Happened:** clients on `small_only` saw 72% errors.
+- **Root cause:** at a 60% failure rate the breaker opens (50% of at least 5 calls in 60 s) and refuses every
+  call for 30 s, then a single failed probe reopens it. Right for a provider that is down; on a route with no
+  fallback it turns a partial outage into a near-total one.
+- **Fix:** none yet; it's a trade-off worth stating in an audit. Clients that can take any tier should use
+  `routed`, where the `failover` chaos run saw 0 client errors through a full outage. A per-route option to
+  keep calling a half-working provider when there is no fallback is a possible change.
+- **Detecting it in prod:** `gw_breaker_state == 2` together with errors on a fixed route.
+
+## 2026-12-18 | A chaos run's timings were wrong after the laptop slept
+
+- **Expected:** a 40-minute run with the page clearing in the middle.
+- **Happened:** the run took 2 hours and recorded no "page cleared" time.
+- **Root cause:** the Mac slept on battery for about 95 minutes, pausing the run and Prometheus in OrbStack.
+- **Fix:** `make chaos` runs under `caffeinate -i`, and the runner marks a run failed when a 10 s poll takes
+  over a minute.

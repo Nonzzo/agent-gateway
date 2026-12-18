@@ -45,8 +45,11 @@ are rising, this alert stays quiet by design.
 
 ## When it's over
 
-The fast page windows (1h, 6h) clear within an hour or so of the error rate dropping. The ticket windows
-(1d, 3d) keep a ticket open longer; that is expected and shows the budget that was used.
+A page can stay open for about 30 minutes after the fix, even when users stopped seeing errors at once:
+the 6x page also needs its 30-minute window below the threshold, so it waits for the incident's errors to
+age out. Measured in a chaos run: errors stopped 4 s after the fix, the page cleared 30 minutes later. If
+`rate(gw_requests_total{gw_outcome="error"}[5m])` is back at 0, there is no second fault to look for.
+The ticket windows (1d, 3d) keep a ticket open longer; that is expected and shows the budget that was used.
 
 Afterwards: write down how much error budget the incident used (Prometheus,
 `slo:period_error_budget_remaining:ratio{sloth_slo="request-availability"}`), and turn off any
