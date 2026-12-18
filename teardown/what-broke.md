@@ -244,7 +244,28 @@ Format per entry: date | what you expected | what happened | root cause | fix | 
   request.
 - **Root cause:** the gateway's retries live in its caller, which records each attempt so that provider faults
   stay visible even when a retry saves the request.
-- **Fix:** none yet. On this gateway, provider call availability measures attempts, so it reads worse than on
-  a conventions-following source with the same provider. Recording one data point per logical call, with
-  attempts kept on `gw.retries` and the per-attempt spans, is the next change.
+- **Fix:** the gateway now records one data point per call to a tier, timed from its first attempt to the
+  answer or the last failure, with the final error type; a failover is a second call to another provider.
+  Calls refused by an open breaker count as failed (next entry); calls refused by a kill switch don't count.
+  Failed attempts stay visible on `gw.retries` and their own spans. Tests check each case. Still different:
+  the `chat {model}` spans are one per attempt, where the conventions want one span per call around them.
 - **Detecting it:** the same provider showing a higher error ratio through one gateway than another.
+
+## 2026-12-18 | A provider that was down, behind an open breaker, barely showed in its SLO
+
+- **Expected:** the `failover` chaos run still opens the `GenAIProviderCallErrors` ticket after counting calls
+  per logical call instead of per attempt (it fired at 1m 20s before).
+- **Happened:** no ticket in 15 minutes of a full outage.
+- **Root cause:** with the provider down, its breaker stays open and the gateway refuses nearly every call to it
+  without calling, and refused calls were never recorded. After an opening burst of about 60 failures, only one
+  probe every 30 s failed, next to 4 calls a second answered by the failover tier. Of 3,572 requests in the
+  outage, 87 were recorded as failed calls, leaving failures at 0.7% of the last 2 hours' calls and 0.5% of the
+  last 6, under the ticket's 3% and 1%. The gap was there all along. The earlier run passed mainly because it was the first
+  traffic in hours: its opening burst alone was 17% of a 2-hour window holding 765 calls, against 22,000 this
+  time. Counting attempts also made that burst bigger.
+- **Fix:** a call refused by an open breaker is now a failed call (`error_type="circuit_open"`): the caller
+  wanted that provider and couldn't have it. A provider an operator switched off still isn't counted. Tests
+  check both, and the rerun opened the ticket at 1m 30s. Errors left in the windows by the failed run helped it
+  fire that early, but the fix doesn't depend on them: counting the failed run's refusals would have put its
+  6-hour window near 10%.
+- **Detecting it:** a breaker open for minutes (`GatewayProviderBreakerOpen`) while its provider's SLO looks fine.

@@ -19,7 +19,7 @@ ERROR_TYPE = "error.type"
 
 # Checked 2026-12-17 in open-telemetry/semantic-conventions-genai (status: Development). These replaced
 # gen_ai.client.operation.duration (now only for non-inference operations) and gen_ai.client.token.usage.
-METRIC_INFERENCE_DURATION = "gen_ai.client.inference.duration"
+METRIC_INFERENCE_DURATION = "gen_ai.client.inference.duration"  # one per logical call, retries included
 METRIC_INPUT_TOKENS = "gen_ai.client.inference.usage.input_tokens"  # all prompt tokens, cached included
 METRIC_OUTPUT_TOKENS = "gen_ai.client.inference.usage.output_tokens"  # reasoning included
 METRIC_CACHE_READ_TOKENS = "gen_ai.client.inference.usage.cache_read.input_tokens"  # subset of input

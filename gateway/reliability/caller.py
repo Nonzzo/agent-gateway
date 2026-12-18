@@ -61,7 +61,8 @@ class TierStream:
         self.cost_usd = 0.0
         self.peak_pricing = False
         self._caller, self._items, self._first = caller, items, first
-        self._span, self._permit, self._common, self._sent_at, self._t0 = span, permit, common, sent_at, t0
+        self._span, self._permit, self._common, self._sent_at = span, permit, common, sent_at
+        self.call_t0 = t0  # start of the call to this tier, retries included; _with_retries sets it
 
     async def __aiter__(self) -> AsyncIterator[str]:
         caller = self._caller
@@ -80,11 +81,13 @@ class TierStream:
                     raise ProviderError("the stream ended without a final result", retryable=True,
                                         error_type="bad_response") from None
         except ProviderError as exc:
-            caller._record_failure(self._span, breaker, self._permit, exc, self._common, self._t0)
+            caller._record_failure(self._span, breaker, self._permit, exc)
+            caller._tel.record_call(duration_s=time.perf_counter() - self.call_t0, error_type=exc.error_type,
+                                    **self._common)
             raise
         except BaseException:
             # The client went away (or the task was cancelled). The provider may still bill for it.
-            caller._tel.record_call(duration_s=time.perf_counter() - self._t0, error_type="client_cancelled",
+            caller._tel.record_call(duration_s=time.perf_counter() - self.call_t0, error_type="client_cancelled",
                                     **self._common)
             self._span.set_attribute(n.ERROR_TYPE, "client_cancelled")
             raise
@@ -102,7 +105,7 @@ class TierStream:
         self.peak_pricing = is_peak(cfg, self._sent_at)
         caller._ledger.charge(self._common["tenant"], self.cost_usd)
         caller._annotate(self._span, result, self.cost_usd, self.peak_pricing)
-        caller._tel.record_call(duration_s=time.perf_counter() - self._t0, input_tokens=result.input_tokens,
+        caller._tel.record_call(duration_s=time.perf_counter() - self.call_t0, input_tokens=result.input_tokens,
                                 output_tokens=result.output_tokens, cached_input_tokens=result.cached_input_tokens,
                                 cost_usd=self.cost_usd,
                                 usage_reported=result.usage_reported, **self._common)
@@ -129,14 +132,14 @@ class TierCaller:
 
     async def call(self, tier: str, req: ChatRequest, tenant: str, *, failover: bool) -> TierCall:
         return await self._with_failover(tier, failover, lambda t: self._with_retries(
-            t, lambda attempt: self._call_once(t, req, tenant, attempt)))
+            t, tenant, lambda attempt: self._call_once(t, req, tenant, attempt)))
 
     async def stream(self, tier: str, req: ChatRequest, tenant: str, *, failover: bool) -> TierStream:
         """Opens a stream and waits for its first answer text (or its end), retrying and failing over
         until then. Errors after that come out of the iteration."""
         started = time.perf_counter()
         return await self._with_failover(tier, failover, lambda t: self._with_retries(
-            t, lambda attempt: self._stream_once(t, req, tenant, attempt, started)))
+            t, tenant, lambda attempt: self._stream_once(t, req, tenant, attempt, started)))
 
     async def _with_failover(self, tier: str, failover: bool, run: Callable[[str], Awaitable]):
         try:
@@ -158,19 +161,38 @@ class TierCaller:
             call.retries += exc.retries
             return call
 
-    async def _with_retries(self, tier: str, once: Callable[[int], Awaitable]):
+    async def _with_retries(self, tier: str, tenant: str, once: Callable[[int], Awaitable]):
+        """One logical inference call to a tier: its attempts, and the one data point the GenAI conventions
+        ask for, timed from the first attempt to the answer or the last failure. Attempts that failed and
+        were retried show on gw.retries and on their own spans."""
         started = time.monotonic()
+        t0 = time.perf_counter()
+        wanted = False  # whether the provider was wanted: anything but an operator's switch-off
         attempt = 1
         while True:
             try:
                 call = await once(attempt)
                 call.retries = attempt - 1
+                if isinstance(call, TierStream):
+                    call.call_t0 = t0  # it records the call when the stream ends
+                else:
+                    self._tel.record_call(duration_s=time.perf_counter() - t0, input_tokens=call.result.input_tokens,
+                                          output_tokens=call.result.output_tokens,
+                                          cached_input_tokens=call.result.cached_input_tokens, cost_usd=call.cost_usd,
+                                          usage_reported=call.result.usage_reported, **self._common(tier, tenant))
                 return call
             except ProviderError as exc:
+                wanted = wanted or exc.error_type != "provider_disabled"
                 delay = retry_delay_s(self._cfg.reliability.retry, exc, attempt, time.monotonic() - started)
                 # If that failure opened the breaker, a retry would only be refused after the wait.
                 if delay is None or self.breakers[self._cfg.tiers[tier].otel_provider_name].state == OPEN:
                     exc.retries = attempt - 1
+                    # A call refused by an open breaker failed (circuit_open): without it, a provider that is
+                    # down and behind an open breaker would barely show here, only its probes failing. One the
+                    # operator switched off is a decision, not a fault, so it isn't recorded.
+                    if wanted:
+                        self._tel.record_call(duration_s=time.perf_counter() - t0, error_type=exc.error_type,
+                                              **self._common(tier, tenant))
                     raise
                 self._tel.record_retry(provider=self._cfg.tiers[tier].otel_provider_name,
                                        error_type=exc.error_type)
@@ -188,15 +210,22 @@ class TierCaller:
         if permit is None:
             raise ProviderError(f"circuit breaker for {provider} is open", error_type="circuit_open",
                                 retry_after_s=breaker.retry_after_s())
-        common = dict(operation="chat", provider=provider, request_model=cfg.model, tier=tier, tenant=tenant)
+        common = self._common(tier, tenant)
         attrs = {n.GEN_AI_OPERATION_NAME: "chat", n.GEN_AI_PROVIDER_NAME: provider,
                  n.GEN_AI_REQUEST_MODEL: cfg.model, n.GW_TIER: tier, n.GW_ATTEMPT: attempt}
         return cfg, breaker, permit, common, attrs
 
-    def _record_failure(self, span, breaker, permit, exc: ProviderError, common: dict, t0: float) -> None:
+    def _common(self, tier: str, tenant: str) -> dict:
+        """Metric labels for a call to this tier."""
+        cfg = self._cfg.tiers[tier]
+        return dict(operation="chat", provider=cfg.otel_provider_name, request_model=cfg.model, tier=tier,
+                    tenant=tenant)
+
+    @staticmethod
+    def _record_failure(span, breaker, permit, exc: ProviderError) -> None:
+        """One failed attempt: its span and the breaker. The call's metric is recorded once, by the caller."""
         span.set_attribute(n.ERROR_TYPE, exc.error_type)
         span.set_status(Status(StatusCode.ERROR, str(exc)))
-        self._tel.record_call(duration_s=time.perf_counter() - t0, error_type=exc.error_type, **common)
         if exc.error_type in PROVIDER_FAULTS:
             breaker.record(permit, ok=False)
         elif exc.error_type == "client_error":
@@ -242,24 +271,24 @@ class TierCaller:
             raise
         else:
             return TierStream(self, tier, items, item, span, permit, common, sent_at, t0, ttfc)
-        self._record_failure(span, breaker, permit, exc, common, t0)
+        self._record_failure(span, breaker, permit, exc)
         breaker.release(permit)
         span.end()
         await items.aclose()
         raise exc
 
     async def _call_once(self, tier: str, req: ChatRequest, tenant: str, attempt: int) -> TierCall:
-        """One provider call with its breaker check, span and metrics."""
-        cfg, breaker, permit, common, attrs = self._admit(tier, tenant, attempt)
+        """One attempt: the breaker check, its span, and the breaker's record. Metrics are per call, in
+        _with_retries."""
+        cfg, breaker, permit, _, attrs = self._admit(tier, tenant, attempt)
         sent_at = self._ledger.now()
-        t0 = time.perf_counter()
         try:
             with self._tel.tracer.start_as_current_span(f"chat {cfg.model}", kind=SpanKind.CLIENT,
                                                         attributes=attrs) as span:
                 try:
                     result = await self._providers[tier].chat(replace(req, model=cfg.model))
                 except ProviderError as exc:
-                    self._record_failure(span, breaker, permit, exc, common, t0)
+                    self._record_failure(span, breaker, permit, exc)
                     raise
                 breaker.record(permit, ok=True)
                 cost = compute_cost_usd(cfg, result.input_tokens, result.output_tokens,
@@ -269,8 +298,4 @@ class TierCaller:
                 self._annotate(span, result, cost, peak)
         finally:
             breaker.release(permit)  # no-op unless the outcome was never recorded, e.g. the client hung up
-        self._tel.record_call(duration_s=time.perf_counter() - t0, input_tokens=result.input_tokens,
-                              output_tokens=result.output_tokens, cached_input_tokens=result.cached_input_tokens,
-                              cost_usd=cost,
-                              usage_reported=result.usage_reported, **common)
         return TierCall(tier, result, cost, peak_pricing=peak)

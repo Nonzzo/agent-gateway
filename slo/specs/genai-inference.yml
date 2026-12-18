@@ -11,6 +11,8 @@ slos:
   # Calls to model providers that fail for the provider's reasons. A caller's own mistakes (a rejected
   # parameter, a client that hung up) are not the provider's unavailability, so they don't count.
   # This is the provider's view: failover can hide these failures from users, so it is a ticket, not a page.
+  # A call is the logical call, retries included, as the conventions define it: a failure a retry fixed
+  # doesn't count. On agent-gateway, gw_retries_total shows those.
   - name: "provider-call-availability"
     objective: 99
     description: "99% of model calls succeed, not counting the caller's own errors."

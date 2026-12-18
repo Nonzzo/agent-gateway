@@ -7,8 +7,9 @@
 
 ## What it means
 
-A provider is failing calls. Users may not notice yet: retries and failover hide many failures, which is
-why these are tickets. If users are affected, [request-errors.md](request-errors.md) pages too.
+A provider is failing calls even after the gateway's retries: a call counts once, however many attempts it
+took, as the OpenTelemetry GenAI conventions define it. Users may not notice yet: failover hides many of these
+failures, which is why these are tickets. If users are affected, [request-errors.md](request-errors.md) pages too.
 
 An open breaker means at least half of a provider's last calls failed (at least 5 calls in 60 s), so the
 gateway stops calling it, sends one probe every 30 s, and closes it again when a probe succeeds. Open for
@@ -32,7 +33,9 @@ gateway stops calling it, sends one probe every 30 s, and closes it again when a
    | `connection_error` | DNS, TLS, connection reset, stream cut short | network or provider |
    | `bad_response` | the provider answered, but not in the expected format | provider change, or an adapter bug |
    | `account_error` | key, billing or quota problem | you |
-   | `circuit_open`, `provider_disabled` | the gateway didn't call: breaker open or kill switch | follows from the above |
+   | `circuit_open` | the gateway didn't call: the provider's breaker is open. Counted, or a provider that is down would only show its probes failing | follows from the above |
+
+   Not counted either: `provider_disabled` (an operator switched the provider off: a decision, not a fault).
 
    Not counted: `client_error`, `unsupported_parameter`, `client_cancelled`. Those are the caller's.
 
@@ -43,6 +46,11 @@ gateway stops calling it, sends one probe every 30 s, and closes it again when a
 4. Breaker states: `/admin/status`, field `breakers` (see [README](README.md#before-you-start)).
    Prometheus: `gw_breaker_state` is 0 closed, 1 half-open, 2 open.
 5. Failover is working if `gw_failovers_total` is rising and [request errors](request-errors.md) are not.
+6. Failed attempts that a retry fixed, which this SLO doesn't count, often show a problem starting:
+
+   ```
+   sum by (gen_ai_provider_name, error_type) (rate(gw_retries_total[5m]))
+   ```
 
 ## Causes and fixes
 
