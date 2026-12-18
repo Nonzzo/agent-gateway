@@ -235,13 +235,21 @@ and records when the page cleared. Every model is fake, so a run is free. From t
 Why the breaker made 60% failures a 72% outage, and why the page outlived the incident by 30 minutes:
 [chaos/README.md](chaos/README.md).
 
+## The SLO pack on LiteLLM
+
+`make litellm-demo` runs the reference agent through [LiteLLM](https://github.com/BerriAI/litellm) 1.114.1
+instead of this gateway. The agent SLOs work unchanged and LiteLLM joins the agent's traces, but its model-call
+metrics follow an older version of the GenAI conventions, so the pack saw nothing from them until a small
+Collector bridge copied them to the current names and mapped its error types. Details and what else to know
+about LiteLLM's telemetry: [deploy/litellm/README.md](deploy/litellm/README.md).
+
 ## Layout
 
 ```
 gateway/   api, router, providers (openai_compat, anthropic, mock), telemetry, cost, config
            reliability/ (retries, breakers, failover), control/ (budgets, kill switches), cache/ (answer cache)
 evals/     tasks/ (generator + family_a.jsonl), runner/ (checks, stats, run, report, cli), cache/ (red-team set)
-deploy/    Dockerfile, compose, collector, prometheus, grafana provisioning
+deploy/    Dockerfile, compose, collector (with the LiteLLM bridge), prometheus, grafana provisioning, litellm/
 slo/       SLO specs, generated rules, ops alerts, promtool tests, runbooks, dashboards
 chaos/     fake upstream with switchable faults, experiment runner (timelines in chaos/results/)
 agents/    reference agent: tool-using, emits the GenAI agent metrics (make agent)
@@ -279,4 +287,4 @@ teardown/  what-broke.md
 | Week | Adds |
 |---|---|
 | 3 | Done: partitioned cache, skip rules, red-team set, shadow checks, streaming + time to first token. |
-| 4 | Done: SLO specs, burn-rate alerts, runbooks, dashboards, provider chaos tests, reference agent with fault modes, agent SLOs. Next: LiteLLM demo, teardown write-up. |
+| 4 | Done: SLO specs, burn-rate alerts, runbooks, dashboards, provider chaos tests, reference agent with fault modes, agent SLOs, LiteLLM demo. Next: per-call inference metrics, teardown write-up. |

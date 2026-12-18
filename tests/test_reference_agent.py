@@ -164,3 +164,24 @@ def test_gateway_requests_join_the_callers_trace(cfg, telemetry, span_exporter):
     assert format(root.context.trace_id, "032x") == trace_id
     assert format(root.parent.span_id, "016x") == parent_id
     assert r.json()["gw"]["trace_id"] == trace_id
+
+
+def test_a_model_name_is_sent_only_when_given(tel):
+    seen = []
+
+    async def app(scope, receive, send):
+        if scope["type"] == "http":
+            body = json.loads((await receive())["body"])
+            seen.append(body.get("model"))
+        await upstream.app(scope, _replay(body), send)
+
+    def _replay(body):
+        async def receive():
+            return {"type": "http.request", "body": json.dumps(body).encode(), "more_body": False}
+        return receive
+
+    asyncio.run(_agent(tel, app).run(Task("t1", 1, "bolts")))
+    agent = _agent(tel, app)
+    agent.model = "chaos-model"
+    asyncio.run(agent.run(Task("t2", 1, "bolts")))
+    assert seen == [None] * 3 + ["chaos-model"] * 3
