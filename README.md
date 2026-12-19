@@ -5,6 +5,7 @@ that shows how to run it. Build, measure, operate.
 
 **Start with the [teardown](teardown/README.md):** what the measurements and failure experiments showed, and what to
 check in your own system. Every failure behind it, with cause and fix, is in the [failure log](teardown/what-broke.md).
+Short on time? Read the [one-page case study](teardown/case-study.md).
 
 **Status:** the gateway, eval harness, answer cache, SLO pack, chaos experiments and LiteLLM demo are built.
 Measured with real models: accuracy, cost and the router (Claude Haiku 5.5, deepseek-flash). Outages, alerts and
@@ -260,7 +261,7 @@ deploy/    Dockerfile, compose, collector (with the LiteLLM bridge), prometheus,
 slo/       SLO specs, generated rules, ops alerts, promtool tests, runbooks, dashboards
 chaos/     fake upstream with switchable faults, experiment runner (timelines in chaos/results/)
 agents/    reference agent: tool-using, emits the GenAI agent metrics (make agent)
-teardown/  README.md (findings), what-broke.md (failure log)
+teardown/  README.md (findings), case-study.md (one page), what-broke.md (failure log)
 ```
 
 ## Eval design notes
@@ -294,4 +295,4 @@ teardown/  README.md (findings), what-broke.md (failure log)
 | Week | Adds |
 |---|---|
 | 3 | Done: partitioned cache, skip rules, red-team set, shadow checks, streaming + time to first token. |
-| 4 | Done: SLO specs, burn-rate alerts, runbooks, dashboards, provider chaos tests, reference agent with fault modes, agent SLOs, LiteLLM demo, per-call inference metrics, teardown write-up. Next: one-page case study, demo video. |
+| 4 | Done: SLO specs, burn-rate alerts, runbooks, dashboards, provider chaos tests, reference agent with fault modes, agent SLOs, LiteLLM demo, per-call inference metrics, teardown write-up, one-page case study. Next: demo video. |
