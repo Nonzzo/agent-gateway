@@ -8,7 +8,8 @@ router:                                  # the `routed` mode; tune on the dev sp
   max_numbers: 20                        # this many numbers in the prompt = work over data
 reliability:                             # these are the defaults
   retry: {max_attempts: 3, base_delay_s: 0.5, max_delay_s: 8, budget_s: 30}
-  breaker: {window_s: 60, min_calls: 5, failure_rate: 0.5, open_s: 30}
+  breaker: {window_s: 60, min_calls: 5, failure_rate: 0.5, open_s: 30, without_fallback: refuse}
+                                         # without_fallback: try = keep calling when there is no fallback
 state_path: var/gateway.sqlite3          # spend and kill switches survive restarts
 cache:                                   # answer cache; see README "Answer cache"
   enabled: false

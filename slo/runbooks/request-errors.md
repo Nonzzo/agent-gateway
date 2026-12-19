@@ -38,10 +38,31 @@ are rising, this alert stays quiet by design.
 | You see | Cause | Do |
 |---|---|---|
 | Provider errors on one provider, errors on fixed routes (`small_only`, `frontier_only`) | provider outage; fixed routes never fail over | Tell the clients on fixed routes to switch to `routed`, or wait it out. See [provider-call-errors.md](provider-call-errors.md) |
+| Same, and the provider still answers some calls (some `chat` spans succeed), but most requests fail with `circuit_open` | the breaker refuses calls that could have worked | If clients can't switch to `routed`, set `breaker.without_fallback: try` and restart. See below |
 | Errors on `routed` with `gw_tier="frontier"` | the frontier provider is down and has no fallback | Nothing to fail over to. If the small tier answers well enough for now, `{"force_tier": "small"}` |
 | Errors on `routed` with small tiers, frontier also failing | both providers down, or the backup is rate limited by the failover traffic | Check both providers' status pages. Consider `{"force_tier": ...}` to the healthier one |
 | `error_type="account_error"` | key revoked, billing, quota | Fix the account. Retries and failover can't help |
 | No provider errors at all | a gateway bug: the error is in the gateway's own code | Read the stack trace in the gateway log and the failing span in Jaeger. Roll back the last deploy |
+
+### An open breaker on a route with no fallback
+
+`breaker.without_fallback` decides what happens to a request that has nowhere else to go:
+
+- `refuse` (default): an error at once. Right when the provider is dead or rate limiting you: calling it can't
+  help, and the load can slow its recovery.
+- `try`: call anyway, with the usual retries. Right when the provider still answers a fair share of calls and an
+  answer matters more than the extra load. The breaker stays open, so `routed` requests still skip the provider.
+
+Measured with `make breaker-compare` (fake provider, 100 s, 4 clients per gateway):
+
+| Provider calls failing | `refuse` (default): requests failed | `try`: requests failed | Provider calls per request, `refuse` / `try` |
+|---|---|---|---|
+| 60%, at random | 98% | 21% | 0.05 / 1.94 |
+| 100% | 100% | 100% | 0.02 / 3.00 |
+
+With a dead provider, `try` only makes clients wait for every retry before the same error. It is a config
+setting, so changing it needs a restart. To stop all calls at once, use the `disabled_providers` switch, which
+`try` never overrides.
 
 ## When it's over
 

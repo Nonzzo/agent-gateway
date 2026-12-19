@@ -4,10 +4,11 @@ A cost-aware LLM routing gateway, the eval harness that proves it works, and an 
 that shows how to run it. Build, measure, operate.
 
 **Start with the [teardown](teardown/README.md):** what the measurements and failure experiments showed, and what to
-check in your own system.
+check in your own system. Every failure behind it, with cause and fix, is in the [failure log](teardown/what-broke.md).
 
-**Status:** the gateway, eval harness, answer cache, SLO pack, chaos experiments and LiteLLM demo are built. Still
-open: the router on the held-out tasks, and runs with a larger frontier model.
+**Status:** the gateway, eval harness, answer cache, SLO pack, chaos experiments and LiteLLM demo are built.
+Measured with real models: accuracy, cost and the router (Claude Haiku 5.5, deepseek-flash). Outages, alerts and
+agents were tested with fake ones.
 
 ## Routes
 
@@ -31,7 +32,8 @@ wrong answer. Thresholds live under `router:` in the config; tune them on the de
 | Failover | `routed` mode only, to the tier's `fallback`. Bad keys and empty balances fail over without retrying |
 
 Fixed routes retry but never fail over: they are the control groups, so they must not switch models. With the
-breaker open they return 503 and `Retry-After`. The `gw` block reports `retries`, `failover_from` and
+breaker open they return 503 and `Retry-After`, unless `breaker.without_fallback` is `try`: then requests with nothing
+to fail over to are still sent, retries included, and only the breaker's own probes decide when it closes. The `gw` block reports `retries`, `failover_from` and
 `failover_reason`. Breaker state is in memory, so each gateway replica keeps its own.
 
 ## Budgets and kill switches
@@ -225,16 +227,18 @@ what it means, what to check, likely causes and the kill switch or config change
 
 ## Chaos experiments
 
-`make chaos EXP=provider-errors` (or `failover`, `slow-first-token`) injects a fault through a fake
+`make chaos EXP=provider-errors` (or `provider-errors-try`, `failover`, `slow-first-token`) injects a fault through a fake
 OpenAI-compatible upstream, records when each alert fired, runs the runbook's first checks, removes the fault
 and records when the page cleared. Every model is fake, so a run is free. From the first runs:
 
 | Experiment | Clients saw | Fired after the fault | Cleared after the fix |
 |---|---|---|---|
 | 60% of calls fail, no failover | 72% errors | ticket 1m 10s, page 2m 10s | page 30m 23s |
+| same, with `breaker.without_fallback: try` | 20% errors | ticket and page 1m 30s | not measured |
 | half the streams 6 s slow | p95 first token 7.7 s | ticket 1m 40s, page 12m 51s | page 1m 00s |
 | every call fails, failover on | no errors | ticket 1m 20s, no page | |
 
+`make breaker-compare` runs both breaker settings side by side in about 2 minutes, without the stack.
 Why the breaker made 60% failures a 72% outage, and why the page outlived the incident by 30 minutes:
 [chaos/README.md](chaos/README.md).
 

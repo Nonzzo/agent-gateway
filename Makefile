@@ -1,4 +1,4 @@
-.PHONY: install test serve serve-otel chaos agent litellm-demo verify tasks baseline-mock report up down embeddings slo slo-check dashboards dashboards-check
+.PHONY: install test serve serve-otel chaos breaker-compare agent litellm-demo verify tasks baseline-mock report up down embeddings slo slo-check dashboards dashboards-check
 
 install:
 	pip install -e ".[dev]"
@@ -64,12 +64,17 @@ dashboards:
 dashboards-check:
 	python slo/dashboards/build.py --check http://localhost:9090
 
-# A chaos experiment against the local stack (make up first): EXP=provider-errors | failover | slow-first-token.
+# A chaos experiment against the local stack (make up first): EXP=provider-errors | provider-errors-try |
+# failover | slow-first-token.
 # Starts its own fake upstream and gateway on ports 8101 and 8100. Free: every model is fake.
 # On macOS it runs under caffeinate, so the laptop doesn't sleep through the timeline.
 EXP ?= provider-errors
 chaos:
 	$(shell command -v caffeinate >/dev/null && echo caffeinate -i) python -m chaos.run $(EXP)
+
+# Both breaker.without_fallback settings side by side, about 2 minutes. Needs no stack.
+breaker-compare:
+	$(shell command -v caffeinate >/dev/null && echo caffeinate -i) python -m chaos.breaker
 
 # The reference agent (agents/reference.py) with its own fake upstream and gateway (ports 8101 and 8100), its
 # telemetry sent to the local stack: 4 workers, one task a second each, for DURATION seconds. Steady traffic,

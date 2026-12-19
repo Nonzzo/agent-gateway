@@ -5,7 +5,8 @@ the fault and see the alert clear. Each run writes an annotated timeline.
 
 ```
 make up                          # Prometheus with the SLO rules, the OTel Collector, Grafana
-make chaos EXP=provider-errors   # or: failover, slow-first-token
+make chaos EXP=provider-errors   # or: provider-errors-try, failover, slow-first-token
+make breaker-compare             # both breaker settings side by side, 2 minutes, no stack needed
 python -m chaos.run --list       # what each experiment does and expects
 ```
 
@@ -44,6 +45,7 @@ dashboards, like a real incident would.
 | Experiment | Fault | Route | Must fire | Must stay silent |
 |---|---|---|---|---|
 | `provider-errors` | 60% of calls return 500 | `small_only`: no failover | `GatewayRequestErrors` (page) | |
+| `provider-errors-try` | 60% of calls return 500, at random | `small_only`, `without_fallback: try` | `GatewayRequestErrors` (page) | |
 | `failover` | every call returns 500 | `routed`: fails over to frontier | `GenAIProviderCallErrors` (ticket) | `GatewayRequestErrors` |
 | `slow-first-token` | half of the streams wait 6 s | `small_only`, streamed | `GatewaySlowFirstToken` (page), `GenAISlowFirstChunk` (ticket) | |
 
@@ -62,6 +64,7 @@ the runner polls every 10 s.
 | Experiment | Clients saw | Alert: fired after the fault | Cleared after the fix |
 |---|---|---|---|
 | `provider-errors` | 72% errors during the fault; the last 4 s after the fix | ticket 1m 10s, **page 2m 10s** | page 30m 23s |
+| `provider-errors-try` (2026-12-19) | 20% errors during the fault | ticket and **page 1m 30s** | not measured: the run stopped 90 s after the fix |
 | `slow-first-token` | no errors; p95 first token 7.7 s | ticket 1m 40s, **page 12m 51s** | page 1m 00s |
 | `failover` | **no errors** through a full upstream outage | ticket 1m 20s; no page, as intended | |
 
@@ -73,7 +76,9 @@ What they showed:
   about 22% of requests failed (0.6³). Clients saw 72%: at that failure rate the breaker opened and refused
   every call for 30 s at a time, which is its job (stop hammering a failing provider), but on a route with no
   fallback it turns a partial outage into a near-total one. After the fix, clients got errors until the
-  breaker's next probe.
+  breaker's next probe. 72% covers only the first two minutes: in `make breaker-compare`, refusing failed 98% of
+  requests over 100 s, and `breaker.without_fallback: try` failed 21%, at 1.94 provider calls per request
+  instead of 0.05. When to use it: [request-errors.md](../slo/runbooks/request-errors.md).
 - **A page outlives a short incident by about 30 minutes.** The 6x page needs its 30-minute window below the
   threshold too, so it stays open until the incident's errors age out of it, long after users are fine.
   That's how multi-window burn-rate alerts work; the runbook says so, so nobody hunts for a second fault.
