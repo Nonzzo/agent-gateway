@@ -117,3 +117,12 @@ def test_a_port_in_use_stops_the_run_before_anything_starts():
         with pytest.raises(SystemExit, match=f"port {port} is already in use"):
             run.ensure_free(port)
     run.ensure_free(port)  # free again: no exit
+
+
+def test_random_faults_hit_the_rate_without_a_pattern():
+    st = upstream.State()
+    st.set(upstream.Fault(mode="error", rate=0.6, random=True))
+    hits = [st.hit() for _ in range(5000)]
+    assert 0.56 < sum(hits) / 5000 < 0.64 and st.faulted == sum(hits)
+    # Three in a row (a request failing all its tries) must happen about 0.6 ** 3 of the time; evenly spaced never.
+    assert 0.17 < sum(all(hits[i:i + 3]) for i in range(0, 4998, 3)) / 1666 < 0.26

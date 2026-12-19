@@ -1,6 +1,6 @@
 """Run a chaos experiment against the local stack and record a timeline.
 
-    python -m chaos.run provider-errors        # or: failover, slow-first-token; --list for all
+    python -m chaos.run provider-errors        # or: provider-errors-try, failover, slow-first-token; --list for all
 
 Needs the compose stack (make up): Prometheus with the SLO rules, and the OTel Collector. The run starts its own
 fake upstream (chaos/upstream.py, port 8101) and gateway (config/gateway.chaos.yaml, port 8100), sends varied
@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 GATEWAY, UPSTREAM = "http://127.0.0.1:8100", "http://127.0.0.1:8101"
@@ -43,6 +44,7 @@ class Experiment:
     silent: list[str] = field(default_factory=list)  # alertnames that must not fire
     checks: list[tuple[str, str]] = field(default_factory=list)  # (runbook step, PromQL) run once it fires
     workers: int = 4
+    breaker: dict = field(default_factory=dict)  # changes to reliability.breaker in config/gateway.chaos.yaml
 
 
 REQUEST_CHECKS = [
@@ -59,6 +61,11 @@ EXPERIMENTS = {
               "Retries recover some calls; the rest reach clients as errors.",
         fault={"mode": "error", "rate": 0.6, "status": 500}, route="small_only", stream=False,
         expect=[("GatewayRequestErrors", "page")], checks=REQUEST_CHECKS),
+    "provider-errors-try": Experiment(
+        about="The provider-errors fault with breaker.without_fallback: try, so an open breaker doesn't refuse "
+              "requests that have nowhere else to go. Fewer should reach clients as errors, still enough to page.",
+        fault={"mode": "error", "rate": 0.6, "status": 500, "random": True}, route="small_only", stream=False,
+        expect=[("GatewayRequestErrors", "page")], checks=REQUEST_CHECKS, breaker={"without_fallback": "try"}),
     "failover": Experiment(
         about="Every upstream call returns HTTP 500, on the routed path, which fails over to another tier. "
               "Clients should keep getting answers: the provider SLO opens a ticket, nothing pages.",
@@ -372,11 +379,18 @@ def start_upstream(logs: Path) -> subprocess.Popen:
 
 
 @contextlib.contextmanager
-def stack(logs: Path):
+def stack(logs: Path, breaker: dict | None = None):
     """The fake upstream on 8101 and a gateway on 8100 using config/gateway.chaos.yaml, stopped on exit.
     Telemetry goes to OTEL_EXPORTER_OTLP_ENDPOINT, by default the local collector."""
     ensure_free(8101, 8100)
-    env = {**os.environ, "GW_CONFIG": str(ROOT / "config/gateway.chaos.yaml"),
+    config = ROOT / "config/gateway.chaos.yaml"
+    if breaker:
+        cfg = yaml.safe_load(config.read_text())
+        cfg["reliability"]["breaker"].update(breaker)
+        logs.mkdir(parents=True, exist_ok=True)
+        config = logs / "gateway.yaml"
+        config.write_text(yaml.safe_dump(cfg))
+    env = {**os.environ, "GW_CONFIG": str(config),
            "OTEL_EXPORTER_OTLP_ENDPOINT": os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318")}
     env.pop("GW_ENV_FILE", None)
     procs = []
@@ -416,7 +430,7 @@ def main() -> int:
     except httpx.HTTPError:
         sys.exit(f"Prometheus is not reachable at {args.prometheus}: run `make up`")
 
-    with stack(ROOT / "chaos" / "results" / "logs"):
+    with stack(ROOT / "chaos" / "results" / "logs", EXPERIMENTS[args.experiment].breaker):
         run = Run(args.experiment, EXPERIMENTS[args.experiment], args.prometheus, args.grafana)
         return 0 if run.execute(args.baseline_s, args.detect_timeout_s, args.recover_timeout_s) else 1
 

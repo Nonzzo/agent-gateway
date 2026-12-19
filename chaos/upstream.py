@@ -9,7 +9,9 @@ at runtime, so any gateway pointed at it (this one, LiteLLM, an SDK) can be test
     curl localhost:8101/chaos
 
 Modes: ok | error (HTTP `status`, default 500) | latency (wait `delay_s` before the first byte). `rate` is
-the share of calls affected, spread evenly (0.6 = 3 of every 5), so a short run hits the rate exactly.
+the share of calls affected, spread evenly (0.6 = 3 of every 5), so a short run hits the rate exactly. With
+`"random": true` each call is drawn independently instead: use it when retries matter, since evenly spaced
+faults almost never hit the same request three times.
 
 It also plays the model and the tools for agents/reference.py. A request whose system message starts with
 AGENT_PROTOCOL gets a scripted reply that solves the agent's task one tool call at a time. One more model
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
 import re
 import time
 from typing import Literal
@@ -42,6 +45,7 @@ class Fault(BaseModel):
     rate: float = Field(1.0, ge=0, le=1)
     status: int = Field(500, ge=400, le=599)
     delay_s: float = Field(6.0, ge=0, le=120)
+    random: bool = False
 
 
 class State:
@@ -53,6 +57,10 @@ class State:
         self._looping: dict[str, bool] = {}  # task -> stuck in a loop, decided when the task is first seen
 
     def _draw(self) -> bool:
+        if self.fault.random:
+            hit = random.random() < self.fault.rate
+            self.faulted += hit
+            return hit
         self._debt += self.fault.rate
         if self._debt >= 1 - 1e-9:
             self._debt -= 1

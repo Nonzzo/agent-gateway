@@ -55,6 +55,7 @@ GW_OUTCOME = "gw.outcome"
 GW_TIER = "gw.tier"
 GW_ESCALATED = "gw.escalated"
 GW_ATTEMPT = "gw.attempt"  # 1-based; above 1 is a retry
+GW_BREAKER_BYPASSED = "gw.breaker.bypassed"  # called although the breaker was open (without_fallback: try)
 GW_FAILOVER_FROM = "gw.failover.from"
 GW_FAILOVER_TO = "gw.failover.to"
 GW_SWITCH = "gw.switch"

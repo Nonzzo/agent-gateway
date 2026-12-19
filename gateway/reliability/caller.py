@@ -33,6 +33,9 @@ PROVIDER_FAULTS = frozenset({"rate_limit", "timeout", "server_error", "connectio
 RETRYABLE_FAULTS = PROVIDER_FAULTS - {"account_error"}
 # What sends a `routed` request to its tier's fallback: provider faults, or the gateway not calling at all.
 FAILOVER_ERRORS = PROVIDER_FAULTS | {"circuit_open", "provider_disabled"}
+# Permit of a call made past an open breaker. It matches no breaker generation, so the outcome changes nothing
+# there: only the breaker's own probes decide when it closes.
+BYPASS = -1
 
 
 @dataclass
@@ -130,29 +133,33 @@ class TierCaller:
         tel.watch_reliability(self.breakers, [(t, c.fallback) for t, c in cfg.tiers.items() if c.fallback],
                               sorted(RETRYABLE_FAULTS), sorted(FAILOVER_ERRORS))
 
-    async def call(self, tier: str, req: ChatRequest, tenant: str, *, failover: bool) -> TierCall:
-        return await self._with_failover(tier, failover, lambda t: self._with_retries(
-            t, tenant, lambda attempt: self._call_once(t, req, tenant, attempt)))
+    async def call(self, tier: str, req: ChatRequest, tenant: str, *, failover: bool,
+                   background: bool = False) -> TierCall:
+        """background: nobody is waiting for the answer, so an open breaker always refuses it."""
+        return await self._with_failover(tier, failover, lambda t, bypass: self._with_retries(
+            t, tenant, lambda attempt: self._call_once(t, req, tenant, attempt, bypass), bypass), background)
 
     async def stream(self, tier: str, req: ChatRequest, tenant: str, *, failover: bool) -> TierStream:
         """Opens a stream and waits for its first answer text (or its end), retrying and failing over
         until then. Errors after that come out of the iteration."""
         started = time.perf_counter()
-        return await self._with_failover(tier, failover, lambda t: self._with_retries(
-            t, tenant, lambda attempt: self._stream_once(t, req, tenant, attempt, started)))
+        return await self._with_failover(tier, failover, lambda t, bypass: self._with_retries(
+            t, tenant, lambda attempt: self._stream_once(t, req, tenant, attempt, started, bypass), bypass))
 
-    async def _with_failover(self, tier: str, failover: bool, run: Callable[[str], Awaitable]):
+    async def _with_failover(self, tier: str, failover: bool, run: Callable[[str, bool], Awaitable],
+                             background: bool = False):
+        backup = self._cfg.tiers[tier].fallback if failover else None
+        last_resort = self._cfg.reliability.breaker.without_fallback == "try" and not background
         try:
-            return await run(tier)
+            return await run(tier, last_resort and backup is None)
         except ProviderError as exc:
-            backup = self._cfg.tiers[tier].fallback if failover else None
             if backup is None or exc.error_type not in FAILOVER_ERRORS:
                 raise
             self._tel.record_failover(from_tier=tier, to_tier=backup, error_type=exc.error_type)
             trace.get_current_span().add_event("failover", {
                 n.GW_FAILOVER_FROM: tier, n.GW_FAILOVER_TO: backup, n.ERROR_TYPE: exc.error_type})
             try:
-                call = await run(backup)
+                call = await run(backup, last_resort)
             except ProviderError as backup_exc:
                 # Report the original problem; the backup's is a detail.
                 exc.backup_error = f"{backup}: {backup_exc.error_type}: {backup_exc}"
@@ -161,7 +168,7 @@ class TierCaller:
             call.retries += exc.retries
             return call
 
-    async def _with_retries(self, tier: str, tenant: str, once: Callable[[int], Awaitable]):
+    async def _with_retries(self, tier: str, tenant: str, once: Callable[[int], Awaitable], bypass: bool):
         """One logical inference call to a tier: its attempts, and the one data point the GenAI conventions
         ask for, timed from the first attempt to the answer or the last failure. Attempts that failed and
         were retried show on gw.retries and on their own spans."""
@@ -185,7 +192,8 @@ class TierCaller:
                 wanted = wanted or exc.error_type != "provider_disabled"
                 delay = retry_delay_s(self._cfg.reliability.retry, exc, attempt, time.monotonic() - started)
                 # If that failure opened the breaker, a retry would only be refused after the wait.
-                if delay is None or self.breakers[self._cfg.tiers[tier].otel_provider_name].state == OPEN:
+                refused = self.breakers[self._cfg.tiers[tier].otel_provider_name].state == OPEN and not bypass
+                if delay is None or refused:
                     exc.retries = attempt - 1
                     # A call refused by an open breaker failed (circuit_open): without it, a provider that is
                     # down and behind an open breaker would barely show here, only its probes failing. One the
@@ -199,7 +207,7 @@ class TierCaller:
             await asyncio.sleep(delay)
             attempt += 1
 
-    def _admit(self, tier: str, tenant: str, attempt: int):
+    def _admit(self, tier: str, tenant: str, attempt: int, bypass: bool):
         """Kill switch and breaker checks; the breaker permit, metric labels and span attributes."""
         cfg = self._cfg.tiers[tier]
         provider = cfg.otel_provider_name
@@ -207,12 +215,17 @@ class TierCaller:
             raise ProviderError(f"{provider} is switched off by an operator", error_type="provider_disabled")
         breaker = self.breakers[provider]
         permit = breaker.acquire()
+        bypassed = permit is None and bypass
+        if bypassed:
+            permit = BYPASS
         if permit is None:
             raise ProviderError(f"circuit breaker for {provider} is open", error_type="circuit_open",
                                 retry_after_s=breaker.retry_after_s())
         common = self._common(tier, tenant)
         attrs = {n.GEN_AI_OPERATION_NAME: "chat", n.GEN_AI_PROVIDER_NAME: provider,
                  n.GEN_AI_REQUEST_MODEL: cfg.model, n.GW_TIER: tier, n.GW_ATTEMPT: attempt}
+        if bypassed:
+            attrs[n.GW_BREAKER_BYPASSED] = True
         return cfg, breaker, permit, common, attrs
 
     def _common(self, tier: str, tenant: str) -> dict:
@@ -243,8 +256,8 @@ class TierCaller:
         span.set_attribute(n.GW_TRUNCATED, result.truncated)
 
     async def _stream_once(self, tier: str, req: ChatRequest, tenant: str, attempt: int,
-                           started: float) -> TierStream:
-        cfg, breaker, permit, common, attrs = self._admit(tier, tenant, attempt)
+                           started: float, bypass: bool) -> TierStream:
+        cfg, breaker, permit, common, attrs = self._admit(tier, tenant, attempt, bypass)
         sent_at = self._ledger.now()
         t0 = time.perf_counter()
         span = self._tel.tracer.start_span(f"chat {cfg.model}", kind=SpanKind.CLIENT, attributes=attrs)
@@ -277,10 +290,11 @@ class TierCaller:
         await items.aclose()
         raise exc
 
-    async def _call_once(self, tier: str, req: ChatRequest, tenant: str, attempt: int) -> TierCall:
+    async def _call_once(self, tier: str, req: ChatRequest, tenant: str, attempt: int,
+                         bypass: bool) -> TierCall:
         """One attempt: the breaker check, its span, and the breaker's record. Metrics are per call, in
         _with_retries."""
-        cfg, breaker, permit, _, attrs = self._admit(tier, tenant, attempt)
+        cfg, breaker, permit, _, attrs = self._admit(tier, tenant, attempt, bypass)
         sent_at = self._ledger.now()
         try:
             with self._tel.tracer.start_as_current_span(f"chat {cfg.model}", kind=SpanKind.CLIENT,

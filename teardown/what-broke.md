@@ -173,10 +173,22 @@ Format per entry: date | what you expected | what happened | root cause | fix | 
 - **Root cause:** at a 60% failure rate the breaker opens (50% of at least 5 calls in 60 s) and refuses every
   call for 30 s, then a single failed probe reopens it. Right for a provider that is down; on a route with no
   fallback it turns a partial outage into a near-total one.
-- **Fix:** none yet; it's a trade-off worth stating in an audit. Clients that can take any tier should use
-  `routed`, where the `failover` chaos run saw 0 client errors through a full outage. A per-route option to
-  keep calling a half-working provider when there is no fallback is a possible change.
+- **Fix:** clients that can take any tier should use `routed`, where the `failover` chaos run saw 0 client errors
+  through a full outage. For routes with no fallback, `breaker.without_fallback: try` (2026-12-19) keeps calling
+  the provider; the next entry has the numbers. The default is still to refuse.
 - **Detecting it in prod:** `gw_breaker_state == 2` together with errors on a fixed route.
+
+## 2026-12-19 | The 72% was only the first two minutes
+
+- **Expected:** measuring the breaker fix would compare 72% errors before with about 22% after.
+- **Happened:** side by side for 100 s, the old behaviour failed 98% of requests and the new one 21%.
+- **Root cause:** the 72% run lasted 2m 10s after 90 s of healthy traffic, so part of it was before the breaker
+  opened. Once open, it lets one probe through every 30 s, 6 in 10 probes fail, and after a lucky one it opens
+  again within seconds. Also, the fake provider spaced its faults evenly, so three tries in a row by one client
+  could never all fail. That would have flattered the fix.
+- **Fix:** `make breaker-compare` runs both settings at once, with faults drawn at random (`"random": true`).
+  The price of `try` is load: 1.94 provider calls per request instead of 0.05, and 3 when the provider is dead.
+- **Detecting it:** an error rate that is still climbing when the experiment ends.
 
 ## 2026-12-18 | A chaos run's timings were wrong after the laptop slept
 

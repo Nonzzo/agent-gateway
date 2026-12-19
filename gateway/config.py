@@ -122,6 +122,9 @@ class BreakerConfig(BaseModel):
     min_calls: int = Field(5, ge=1)  # never trip on fewer calls than this
     failure_rate: float = Field(0.5, gt=0, le=1)
     open_s: float = Field(30.0, gt=0)  # how long to stop calling before sending one probe
+    # What an open breaker does to a request with nothing to fail over to. refuse: an error at once, and no
+    # load on the provider. try: call anyway, since a provider failing half its calls still answers the rest.
+    without_fallback: Literal["refuse", "try"] = "refuse"
 
 
 class ReliabilityConfig(BaseModel):

@@ -98,7 +98,7 @@ class ShadowChecker:
             span.set_attribute(n.GW_CACHE_REASON, match)
             req = ChatRequest(messages=messages, model="", max_tokens=max_tokens)
             try:
-                call = await self._caller.call(tier, req, SHADOW_TENANT, failover=False)
+                call = await self._caller.call(tier, req, SHADOW_TENANT, failover=False, background=True)
             except ProviderError as exc:
                 verdict = Verdict("error", exc.error_type)
             else:

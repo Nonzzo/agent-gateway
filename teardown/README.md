@@ -8,9 +8,9 @@ production, whichever gateway they use.
 | What I found | Evidence | Check in your own system |
 |---|---|---|
 | The cheap model is only cheaper if wrong answers cost almost nothing | 61% cheaper per correct answer, but 27 points less accurate | What does one wrong answer cost you? |
-| Routing easy requests to a cheaper model saved about nothing | 2% on average, possibly zero | How much of the bill comes from easy requests? |
+| Routing easy requests to a cheaper model saved about nothing | 3% cheaper, with slightly more wrong answers | How much of the bill comes from easy requests? |
 | No similarity threshold makes an answer cache safe | 45% wrong reuse on hard cases, 2.5% with extra rules | Do cache hits get checked against fresh answers? |
-| A circuit breaker turned a partial outage into a near-total one | 60% of calls failing became 72% of requests failing | Which routes have a breaker but no fallback? |
+| A circuit breaker turned a partial outage into a near-total one | 60% of calls failing became 98% of requests failing; 21% after a fix | Which routes have a breaker but no fallback? |
 | A provider could be down with its SLO looking fine | 15 minutes of total outage, no ticket | Are calls the breaker refuses counted as failures? |
 | "Vendor-neutral" metrics weren't | The model-call SLOs saw nothing from LiteLLM | Does every gateway you run appear in every SLO? |
 
@@ -50,14 +50,22 @@ the cost of a failure. A price page can't give you this number.
 
 ## 2. Routing easy requests to the cheap model saved about nothing
 
-The router sent 39% of requests to the cheap model and kept every answer correct. It cost 2.1% less than sending
-everything to Haiku, with a 95% interval from 0.9% more to 5.3% less. (72 development tasks, five runs each; I
-haven't run the router on the held-out tasks.)
+I tuned the router on development tasks, where it kept every answer correct. Then I ran it on the 72 held-out
+tasks, five runs each:
+
+| | Correct | Cost per 1M requests | Cost per 1M correct answers |
+|---|---|---|---|
+| Always Haiku | 99.4% (95% interval 98.6–100%) | $117 | $118 |
+| Router: 39% to the cheap model, the rest to Haiku | 98.1% (95.8–99.7%) | $114 | $116 |
+
+It saved 3.1% (95% interval 0.9–5.7%) and got 7 of 360 answers wrong, against 2. Four of the seven were Haiku's own
+mistakes. The other three were log questions that looked simple, went to the cheap model and came back wrong.
+That many extra mistakes would cancel the saving if each cost you more than about $0.0004.
 
 The easy requests were never where the money went. Haiku thinks less on simple questions, so a sentiment request
 cost $0.000012 on Haiku and $0.000009 on the cheap model. Three reasoning-heavy task types made up 89% of
 Haiku's cost, and the cheap model often got those wrong. Even choosing the cheapest adequate model for each
-task with hindsight would have saved only 26%.
+task with hindsight would have saved only 23%.
 
 A wider price gap changes this: Claude Opus 5.5 costs 40 times as much per token as Haiku 5.5. The order of work
 doesn't change: measure the gap on your traffic before building the router.
@@ -85,7 +93,12 @@ similarity propose a match and having [plain rules](../gateway/cache/guard.py) v
 order, negation or a key word differ. I wrote both the rules and the test questions, and the questions are
 deliberately hard, so these rates compare the designs and don't predict yours.
 
-The rules will miss cases too, so the gateway also answers a sample of cache hits again and compares. One such
+Raising the threshold doesn't improve on that 2.5%. It is one question, "API gateway depends on auth service"
+against its reverse, and it shows where rules like these stop: they compare words, and here the words are the same.
+Only who depends on whom has changed. My next step would be to ask a small model "do these two questions have the
+same answer?" before reusing a risky match, or to turn off reuse for such questions. I haven't tested either.
+
+The rules will miss other cases too, so the gateway also answers a sample of cache hits again and compares. One such
 check catches only about 4 in 10 wrong hits, so alert on the rate over many checks.
 
 **Check in yours:** swap two names or change a date in a cached question. If you get the old answer, look at what
@@ -94,11 +107,26 @@ else is being reused.
 ## 4. The circuit breaker made the outage worse
 
 I made 60% of a provider's calls fail on a route with no fallback. With three tries per request, about 22% of
-requests should have failed. Clients saw 72%.
+requests should have failed. Over the first two minutes, clients saw 72%. Once the breaker had settled, 98%.
 
 The breaker was doing its job: after enough failures it stops calling the provider for 30 seconds, then tests it
 with one call. That suits a dead provider. On a half-working one with no fallback, it refuses calls that might
 have succeeded.
+
+So I added a setting for routes with no fallback: refuse the request, or try the provider anyway. Side by side:
+
+| Provider calls failing | Requests failed, refusing | Requests failed, trying anyway | Provider calls per request, refusing / trying |
+|---|---|---|---|
+| 60% | 98% | 21% | 0.05 / 1.94 |
+| 100% | 100% | 100% | 0.02 / 3.00 |
+
+Trying anyway isn't free. It sends far more calls to a provider that is already struggling, and when the provider
+is completely down it only makes clients wait longer for the same error. Refusing is still the default, and the
+[runbook](../slo/runbooks/request-errors.md#an-open-breaker-on-a-route-with-no-fallback) says when to switch.
+
+On-call was still paged with the new setting, after 1m 30s.
+
+This is how the original fault, with the breaker refusing, looked from the on-call side:
 
 | Time from fault | What happened |
 |---|---|
@@ -167,13 +195,15 @@ healthy one.
 - **Your numbers.** The 144 tasks are synthetic and short. Expect different accuracy, costs and break-even points
   on real traffic.
 - **The most expensive models.** "Strong" here means Haiku 5.5. I have not run Claude Opus 5.5 through the gateway.
-- **Routing or caching on held-out tasks.** Both results come from the development sets I tuned on.
+- **Caching on held-out questions.** The cache results come from the development set I tuned on.
+- **More than one gateway instance.** Each instance keeps its own breaker state and answer cache in memory, and
+  instances on different hosts would each count their own spending. Several instances need shared state.
 - **Combined savings.** I haven't measured routing and caching together, or the cache's hit rate on real traffic.
 - **Exact alert times.** They depend on how much traffic came before the fault. The timeline above is one run.
 - **Agent targets.** The agent's model was scripted, so the agent SLO targets are placeholders.
 
 Model costs use list prices at DeepSeek's off-peak rate, which is half its peak rate. Model comparisons ran on
-2026-12-16; prices were checked again on 2026-12-18.
+2026-12-16 and the held-out router run on 2026-12-19; prices were checked again on 2026-12-18.
 
 ## Go deeper
 
