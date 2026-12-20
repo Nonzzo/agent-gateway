@@ -18,7 +18,7 @@ slos:
         error_query: >-
           sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true",error_type!=""}[{{.window}}]))
         total_query: >-
-          sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true"}[{{.window}}]))
+          sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true"}[{{.window}}])) > 0
     alerting:
       name: AgentTaskFailures
       labels:
@@ -44,9 +44,9 @@ slos:
         error_query: >-
           sum(rate(gen_ai_invoke_agent_tool_calls_count[{{.window}}]))
           -
-          sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le="8"}[{{.window}}]))
+          sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le=~"8|8[.]0"}[{{.window}}]))
         total_query: >-
-          sum(rate(gen_ai_invoke_agent_tool_calls_count[{{.window}}]))
+          sum(rate(gen_ai_invoke_agent_tool_calls_count[{{.window}}])) > 0
     alerting:
       name: AgentRunaway
       labels:
@@ -71,7 +71,7 @@ slos:
         error_query: >-
           sum(rate(gen_ai_execute_tool_duration_seconds_count{error_type!=""}[{{.window}}]))
         total_query: >-
-          sum(rate(gen_ai_execute_tool_duration_seconds_count[{{.window}}]))
+          sum(rate(gen_ai_execute_tool_duration_seconds_count[{{.window}}])) > 0
     alerting:
       name: AgentToolErrors
       labels:

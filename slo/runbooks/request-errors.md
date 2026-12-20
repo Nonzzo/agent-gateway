@@ -72,6 +72,5 @@ age out. Measured in a chaos run: errors stopped 4 s after the fix, the page cle
 `rate(gw_requests_total{gw_outcome="error"}[5m])` is back at 0, there is no second fault to look for.
 The ticket windows (1d, 3d) keep a ticket open longer; that is expected and shows the budget that was used.
 
-Afterwards: write down how much error budget the incident used (Prometheus,
-`slo:period_error_budget_remaining:ratio{sloth_slo="request-availability"}`), and turn off any
-kill switch you set ([kill-switch-left-on.md](kill-switch-left-on.md)).
+Afterwards: write down how much error budget is left ("Error budget left" on Grafana's *Agent gateway* dashboard),
+and turn off any kill switch you set ([kill-switch-left-on.md](kill-switch-left-on.md)).

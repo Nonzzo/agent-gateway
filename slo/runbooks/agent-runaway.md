@@ -14,7 +14,7 @@ before they fail, and they hold up the tasks behind them. It pages because the s
 1. Which agents, and how bad:
 
    ```
-   sum by (gen_ai_agent_name) (rate(gen_ai_invoke_agent_tool_calls_count[5m]) - rate(gen_ai_invoke_agent_tool_calls_bucket{le="8"}[5m]))
+   sum by (gen_ai_agent_name) (rate(gen_ai_invoke_agent_tool_calls_count[5m])) - sum by (gen_ai_agent_name) (rate(gen_ai_invoke_agent_tool_calls_bucket{le=~"8|8[.]0"}[5m]))
    ```
 
    Compare with the median and worst case of model calls per task:

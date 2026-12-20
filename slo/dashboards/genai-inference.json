@@ -110,7 +110,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(1 - ((sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~\"|client_error|unsupported_parameter|client_cancelled\"}[30d]))) / (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~\"client_error|unsupported_parameter|client_cancelled\"}[30d])))) / 0.01) > -Inf",
+          "expr": "(1 - ((sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~\"|client_error|unsupported_parameter|client_cancelled\"}[30d]))) / (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~\"client_error|unsupported_parameter|client_cancelled\"}[30d])) > 0)) / 0.01) > -Inf",
           "legendFormat": "provider-call-availability",
           "refId": "A",
           "instant": true,
@@ -121,7 +121,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(1 - ((sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[30d])) - sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_bucket{le=\"5\"}[30d]))) / (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[30d])))) / 0.05) > -Inf",
+          "expr": "(1 - ((sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[30d])) - sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_bucket{le=~\"5|5[.]0\"}[30d]))) / (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[30d])) > 0)) / 0.05) > -Inf",
           "legendFormat": "time-to-first-chunk",
           "refId": "B",
           "instant": true,

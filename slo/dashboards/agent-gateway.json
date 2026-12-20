@@ -110,7 +110,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(1 - ((sum(rate(gw_requests_total{gw_outcome=\"error\"}[30d]))) / (sum(rate(gw_requests_total{gw_outcome=~\"ok|ok_usage_unreported|error\"}[30d])))) / 0.005) > -Inf",
+          "expr": "(1 - ((sum(rate(gw_requests_total{gw_outcome=\"error\"}[30d]))) / (sum(rate(gw_requests_total{gw_outcome=~\"ok|ok_usage_unreported|error\"}[30d])) > 0)) / 0.005) > -Inf",
           "legendFormat": "request-availability",
           "refId": "A",
           "instant": true,
@@ -121,7 +121,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(1 - ((sum(rate(gw_request_time_to_first_token_seconds_count[30d])) - sum(rate(gw_request_time_to_first_token_seconds_bucket{le=\"5\"}[30d]))) / (sum(rate(gw_request_time_to_first_token_seconds_count[30d])))) / 0.05) > -Inf",
+          "expr": "(1 - ((sum(rate(gw_request_time_to_first_token_seconds_count[30d])) - sum(rate(gw_request_time_to_first_token_seconds_bucket{le=~\"5|5[.]0\"}[30d]))) / (sum(rate(gw_request_time_to_first_token_seconds_count[30d])) > 0)) / 0.05) > -Inf",
           "legendFormat": "time-to-first-token",
           "refId": "B",
           "instant": true,
@@ -132,7 +132,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(1 - ((sum(rate(gw_cache_shadow_checks_total{gw_cache_reason=\"semantic\",gw_shadow_result=\"disagree\"}[30d]))) / (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason=\"semantic\",gw_shadow_result=~\"agree|disagree\"}[30d])))) / 0.2) > -Inf",
+          "expr": "(1 - ((sum(rate(gw_cache_shadow_checks_total{gw_cache_reason=\"semantic\",gw_shadow_result=\"disagree\"}[30d]))) / (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason=\"semantic\",gw_shadow_result=~\"agree|disagree\"}[30d])) > 0)) / 0.2) > -Inf",
           "legendFormat": "cache-correctness",
           "refId": "C",
           "instant": true,

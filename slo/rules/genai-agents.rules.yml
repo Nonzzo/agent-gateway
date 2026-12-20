@@ -10,7 +10,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true",error_type!=""}[5m])))
       /
-      (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true"}[5m])))
+      (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true"}[5m])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-task-success
@@ -21,7 +21,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true",error_type!=""}[30m])))
       /
-      (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true"}[30m])))
+      (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true"}[30m])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-task-success
@@ -32,7 +32,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true",error_type!=""}[1h])))
       /
-      (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true"}[1h])))
+      (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true"}[1h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-task-success
@@ -43,7 +43,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true",error_type!=""}[2h])))
       /
-      (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true"}[2h])))
+      (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true"}[2h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-task-success
@@ -54,7 +54,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true",error_type!=""}[6h])))
       /
-      (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true"}[6h])))
+      (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true"}[6h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-task-success
@@ -65,7 +65,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true",error_type!=""}[1d])))
       /
-      (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true"}[1d])))
+      (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true"}[1d])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-task-success
@@ -76,7 +76,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true",error_type!=""}[3d])))
       /
-      (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true"}[3d])))
+      (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root="true"}[3d])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-task-success
@@ -206,9 +206,9 @@ groups:
   rules:
   - record: slo:sli_error:ratio_rate5m
     expr: |
-      (sum(rate(gen_ai_invoke_agent_tool_calls_count[5m])) - sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le="8"}[5m])))
+      (sum(rate(gen_ai_invoke_agent_tool_calls_count[5m])) - sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le=~"8|8[.]0"}[5m])))
       /
-      (sum(rate(gen_ai_invoke_agent_tool_calls_count[5m])))
+      (sum(rate(gen_ai_invoke_agent_tool_calls_count[5m])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-runaway
@@ -217,9 +217,9 @@ groups:
       sloth_window: 5m
   - record: slo:sli_error:ratio_rate30m
     expr: |
-      (sum(rate(gen_ai_invoke_agent_tool_calls_count[30m])) - sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le="8"}[30m])))
+      (sum(rate(gen_ai_invoke_agent_tool_calls_count[30m])) - sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le=~"8|8[.]0"}[30m])))
       /
-      (sum(rate(gen_ai_invoke_agent_tool_calls_count[30m])))
+      (sum(rate(gen_ai_invoke_agent_tool_calls_count[30m])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-runaway
@@ -228,9 +228,9 @@ groups:
       sloth_window: 30m
   - record: slo:sli_error:ratio_rate1h
     expr: |
-      (sum(rate(gen_ai_invoke_agent_tool_calls_count[1h])) - sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le="8"}[1h])))
+      (sum(rate(gen_ai_invoke_agent_tool_calls_count[1h])) - sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le=~"8|8[.]0"}[1h])))
       /
-      (sum(rate(gen_ai_invoke_agent_tool_calls_count[1h])))
+      (sum(rate(gen_ai_invoke_agent_tool_calls_count[1h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-runaway
@@ -239,9 +239,9 @@ groups:
       sloth_window: 1h
   - record: slo:sli_error:ratio_rate2h
     expr: |
-      (sum(rate(gen_ai_invoke_agent_tool_calls_count[2h])) - sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le="8"}[2h])))
+      (sum(rate(gen_ai_invoke_agent_tool_calls_count[2h])) - sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le=~"8|8[.]0"}[2h])))
       /
-      (sum(rate(gen_ai_invoke_agent_tool_calls_count[2h])))
+      (sum(rate(gen_ai_invoke_agent_tool_calls_count[2h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-runaway
@@ -250,9 +250,9 @@ groups:
       sloth_window: 2h
   - record: slo:sli_error:ratio_rate6h
     expr: |
-      (sum(rate(gen_ai_invoke_agent_tool_calls_count[6h])) - sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le="8"}[6h])))
+      (sum(rate(gen_ai_invoke_agent_tool_calls_count[6h])) - sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le=~"8|8[.]0"}[6h])))
       /
-      (sum(rate(gen_ai_invoke_agent_tool_calls_count[6h])))
+      (sum(rate(gen_ai_invoke_agent_tool_calls_count[6h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-runaway
@@ -261,9 +261,9 @@ groups:
       sloth_window: 6h
   - record: slo:sli_error:ratio_rate1d
     expr: |
-      (sum(rate(gen_ai_invoke_agent_tool_calls_count[1d])) - sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le="8"}[1d])))
+      (sum(rate(gen_ai_invoke_agent_tool_calls_count[1d])) - sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le=~"8|8[.]0"}[1d])))
       /
-      (sum(rate(gen_ai_invoke_agent_tool_calls_count[1d])))
+      (sum(rate(gen_ai_invoke_agent_tool_calls_count[1d])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-runaway
@@ -272,9 +272,9 @@ groups:
       sloth_window: 1d
   - record: slo:sli_error:ratio_rate3d
     expr: |
-      (sum(rate(gen_ai_invoke_agent_tool_calls_count[3d])) - sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le="8"}[3d])))
+      (sum(rate(gen_ai_invoke_agent_tool_calls_count[3d])) - sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le=~"8|8[.]0"}[3d])))
       /
-      (sum(rate(gen_ai_invoke_agent_tool_calls_count[3d])))
+      (sum(rate(gen_ai_invoke_agent_tool_calls_count[3d])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-runaway
@@ -406,7 +406,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_execute_tool_duration_seconds_count{error_type!=""}[5m])))
       /
-      (sum(rate(gen_ai_execute_tool_duration_seconds_count[5m])))
+      (sum(rate(gen_ai_execute_tool_duration_seconds_count[5m])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-tool-call-success
@@ -417,7 +417,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_execute_tool_duration_seconds_count{error_type!=""}[30m])))
       /
-      (sum(rate(gen_ai_execute_tool_duration_seconds_count[30m])))
+      (sum(rate(gen_ai_execute_tool_duration_seconds_count[30m])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-tool-call-success
@@ -428,7 +428,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_execute_tool_duration_seconds_count{error_type!=""}[1h])))
       /
-      (sum(rate(gen_ai_execute_tool_duration_seconds_count[1h])))
+      (sum(rate(gen_ai_execute_tool_duration_seconds_count[1h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-tool-call-success
@@ -439,7 +439,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_execute_tool_duration_seconds_count{error_type!=""}[2h])))
       /
-      (sum(rate(gen_ai_execute_tool_duration_seconds_count[2h])))
+      (sum(rate(gen_ai_execute_tool_duration_seconds_count[2h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-tool-call-success
@@ -450,7 +450,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_execute_tool_duration_seconds_count{error_type!=""}[6h])))
       /
-      (sum(rate(gen_ai_execute_tool_duration_seconds_count[6h])))
+      (sum(rate(gen_ai_execute_tool_duration_seconds_count[6h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-tool-call-success
@@ -461,7 +461,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_execute_tool_duration_seconds_count{error_type!=""}[1d])))
       /
-      (sum(rate(gen_ai_execute_tool_duration_seconds_count[1d])))
+      (sum(rate(gen_ai_execute_tool_duration_seconds_count[1d])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-tool-call-success
@@ -472,7 +472,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_execute_tool_duration_seconds_count{error_type!=""}[3d])))
       /
-      (sum(rate(gen_ai_execute_tool_duration_seconds_count[3d])))
+      (sum(rate(gen_ai_execute_tool_duration_seconds_count[3d])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-agents-tool-call-success
