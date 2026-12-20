@@ -332,7 +332,7 @@ def genai_agents() -> dict:
         timeseries("Task duration p50 / p99", quantiles(runs), "s", w=8),
         row("Steps per task"),
         timeseries("Runaway ratio: more than 8 tool calls", targets(
-            (f"1 - sum by (gen_ai_agent_name) (rate(gen_ai_invoke_agent_tool_calls_bucket{{{ag},le=\"8\"}}[$__rate_interval])) / "
+            (f"1 - sum by (gen_ai_agent_name) (rate(gen_ai_invoke_agent_tool_calls_bucket{{{ag},le=~\"8|8[.]0\"}}[$__rate_interval])) / "
              f"sum by (gen_ai_agent_name) (rate(gen_ai_invoke_agent_tool_calls_count{{{ag}}}[$__rate_interval]))",
              "{{gen_ai_agent_name}}")), "percentunit", w=8, desc="The SLO allows 1%. Usually loops."),
         timeseries("Tool calls per invocation p50 / p99", quantiles("gen_ai_invoke_agent_tool_calls"), w=8,

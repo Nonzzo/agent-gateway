@@ -10,7 +10,7 @@ groups:
     expr: |
       (sum(rate(gw_requests_total{gw_outcome="error"}[5m])))
       /
-      (sum(rate(gw_requests_total{gw_outcome=~"ok|ok_usage_unreported|error"}[5m])))
+      (sum(rate(gw_requests_total{gw_outcome=~"ok|ok_usage_unreported|error"}[5m])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-request-availability
@@ -21,7 +21,7 @@ groups:
     expr: |
       (sum(rate(gw_requests_total{gw_outcome="error"}[30m])))
       /
-      (sum(rate(gw_requests_total{gw_outcome=~"ok|ok_usage_unreported|error"}[30m])))
+      (sum(rate(gw_requests_total{gw_outcome=~"ok|ok_usage_unreported|error"}[30m])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-request-availability
@@ -32,7 +32,7 @@ groups:
     expr: |
       (sum(rate(gw_requests_total{gw_outcome="error"}[1h])))
       /
-      (sum(rate(gw_requests_total{gw_outcome=~"ok|ok_usage_unreported|error"}[1h])))
+      (sum(rate(gw_requests_total{gw_outcome=~"ok|ok_usage_unreported|error"}[1h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-request-availability
@@ -43,7 +43,7 @@ groups:
     expr: |
       (sum(rate(gw_requests_total{gw_outcome="error"}[2h])))
       /
-      (sum(rate(gw_requests_total{gw_outcome=~"ok|ok_usage_unreported|error"}[2h])))
+      (sum(rate(gw_requests_total{gw_outcome=~"ok|ok_usage_unreported|error"}[2h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-request-availability
@@ -54,7 +54,7 @@ groups:
     expr: |
       (sum(rate(gw_requests_total{gw_outcome="error"}[6h])))
       /
-      (sum(rate(gw_requests_total{gw_outcome=~"ok|ok_usage_unreported|error"}[6h])))
+      (sum(rate(gw_requests_total{gw_outcome=~"ok|ok_usage_unreported|error"}[6h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-request-availability
@@ -65,7 +65,7 @@ groups:
     expr: |
       (sum(rate(gw_requests_total{gw_outcome="error"}[1d])))
       /
-      (sum(rate(gw_requests_total{gw_outcome=~"ok|ok_usage_unreported|error"}[1d])))
+      (sum(rate(gw_requests_total{gw_outcome=~"ok|ok_usage_unreported|error"}[1d])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-request-availability
@@ -76,7 +76,7 @@ groups:
     expr: |
       (sum(rate(gw_requests_total{gw_outcome="error"}[3d])))
       /
-      (sum(rate(gw_requests_total{gw_outcome=~"ok|ok_usage_unreported|error"}[3d])))
+      (sum(rate(gw_requests_total{gw_outcome=~"ok|ok_usage_unreported|error"}[3d])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-request-availability
@@ -206,9 +206,9 @@ groups:
   rules:
   - record: slo:sli_error:ratio_rate5m
     expr: |
-      (sum(rate(gw_request_time_to_first_token_seconds_count[5m])) - sum(rate(gw_request_time_to_first_token_seconds_bucket{le="5"}[5m])))
+      (sum(rate(gw_request_time_to_first_token_seconds_count[5m])) - sum(rate(gw_request_time_to_first_token_seconds_bucket{le=~"5|5[.]0"}[5m])))
       /
-      (sum(rate(gw_request_time_to_first_token_seconds_count[5m])))
+      (sum(rate(gw_request_time_to_first_token_seconds_count[5m])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-time-to-first-token
@@ -217,9 +217,9 @@ groups:
       sloth_window: 5m
   - record: slo:sli_error:ratio_rate30m
     expr: |
-      (sum(rate(gw_request_time_to_first_token_seconds_count[30m])) - sum(rate(gw_request_time_to_first_token_seconds_bucket{le="5"}[30m])))
+      (sum(rate(gw_request_time_to_first_token_seconds_count[30m])) - sum(rate(gw_request_time_to_first_token_seconds_bucket{le=~"5|5[.]0"}[30m])))
       /
-      (sum(rate(gw_request_time_to_first_token_seconds_count[30m])))
+      (sum(rate(gw_request_time_to_first_token_seconds_count[30m])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-time-to-first-token
@@ -228,9 +228,9 @@ groups:
       sloth_window: 30m
   - record: slo:sli_error:ratio_rate1h
     expr: |
-      (sum(rate(gw_request_time_to_first_token_seconds_count[1h])) - sum(rate(gw_request_time_to_first_token_seconds_bucket{le="5"}[1h])))
+      (sum(rate(gw_request_time_to_first_token_seconds_count[1h])) - sum(rate(gw_request_time_to_first_token_seconds_bucket{le=~"5|5[.]0"}[1h])))
       /
-      (sum(rate(gw_request_time_to_first_token_seconds_count[1h])))
+      (sum(rate(gw_request_time_to_first_token_seconds_count[1h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-time-to-first-token
@@ -239,9 +239,9 @@ groups:
       sloth_window: 1h
   - record: slo:sli_error:ratio_rate2h
     expr: |
-      (sum(rate(gw_request_time_to_first_token_seconds_count[2h])) - sum(rate(gw_request_time_to_first_token_seconds_bucket{le="5"}[2h])))
+      (sum(rate(gw_request_time_to_first_token_seconds_count[2h])) - sum(rate(gw_request_time_to_first_token_seconds_bucket{le=~"5|5[.]0"}[2h])))
       /
-      (sum(rate(gw_request_time_to_first_token_seconds_count[2h])))
+      (sum(rate(gw_request_time_to_first_token_seconds_count[2h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-time-to-first-token
@@ -250,9 +250,9 @@ groups:
       sloth_window: 2h
   - record: slo:sli_error:ratio_rate6h
     expr: |
-      (sum(rate(gw_request_time_to_first_token_seconds_count[6h])) - sum(rate(gw_request_time_to_first_token_seconds_bucket{le="5"}[6h])))
+      (sum(rate(gw_request_time_to_first_token_seconds_count[6h])) - sum(rate(gw_request_time_to_first_token_seconds_bucket{le=~"5|5[.]0"}[6h])))
       /
-      (sum(rate(gw_request_time_to_first_token_seconds_count[6h])))
+      (sum(rate(gw_request_time_to_first_token_seconds_count[6h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-time-to-first-token
@@ -261,9 +261,9 @@ groups:
       sloth_window: 6h
   - record: slo:sli_error:ratio_rate1d
     expr: |
-      (sum(rate(gw_request_time_to_first_token_seconds_count[1d])) - sum(rate(gw_request_time_to_first_token_seconds_bucket{le="5"}[1d])))
+      (sum(rate(gw_request_time_to_first_token_seconds_count[1d])) - sum(rate(gw_request_time_to_first_token_seconds_bucket{le=~"5|5[.]0"}[1d])))
       /
-      (sum(rate(gw_request_time_to_first_token_seconds_count[1d])))
+      (sum(rate(gw_request_time_to_first_token_seconds_count[1d])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-time-to-first-token
@@ -272,9 +272,9 @@ groups:
       sloth_window: 1d
   - record: slo:sli_error:ratio_rate3d
     expr: |
-      (sum(rate(gw_request_time_to_first_token_seconds_count[3d])) - sum(rate(gw_request_time_to_first_token_seconds_bucket{le="5"}[3d])))
+      (sum(rate(gw_request_time_to_first_token_seconds_count[3d])) - sum(rate(gw_request_time_to_first_token_seconds_bucket{le=~"5|5[.]0"}[3d])))
       /
-      (sum(rate(gw_request_time_to_first_token_seconds_count[3d])))
+      (sum(rate(gw_request_time_to_first_token_seconds_count[3d])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-time-to-first-token
@@ -406,7 +406,7 @@ groups:
     expr: |
       (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result="disagree"}[5m])))
       /
-      (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result=~"agree|disagree"}[5m])))
+      (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result=~"agree|disagree"}[5m])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-cache-correctness
@@ -417,7 +417,7 @@ groups:
     expr: |
       (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result="disagree"}[30m])))
       /
-      (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result=~"agree|disagree"}[30m])))
+      (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result=~"agree|disagree"}[30m])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-cache-correctness
@@ -428,7 +428,7 @@ groups:
     expr: |
       (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result="disagree"}[1h])))
       /
-      (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result=~"agree|disagree"}[1h])))
+      (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result=~"agree|disagree"}[1h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-cache-correctness
@@ -439,7 +439,7 @@ groups:
     expr: |
       (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result="disagree"}[2h])))
       /
-      (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result=~"agree|disagree"}[2h])))
+      (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result=~"agree|disagree"}[2h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-cache-correctness
@@ -450,7 +450,7 @@ groups:
     expr: |
       (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result="disagree"}[6h])))
       /
-      (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result=~"agree|disagree"}[6h])))
+      (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result=~"agree|disagree"}[6h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-cache-correctness
@@ -461,7 +461,7 @@ groups:
     expr: |
       (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result="disagree"}[1d])))
       /
-      (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result=~"agree|disagree"}[1d])))
+      (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result=~"agree|disagree"}[1d])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-cache-correctness
@@ -472,7 +472,7 @@ groups:
     expr: |
       (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result="disagree"}[3d])))
       /
-      (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result=~"agree|disagree"}[3d])))
+      (sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result=~"agree|disagree"}[3d])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: agent-gateway-cache-correctness

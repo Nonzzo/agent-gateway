@@ -57,7 +57,7 @@ and Grafana's *GenAI agents* dashboard shows them. In Prometheus directly:
 
 ```
 sum(rate(gen_ai_invoke_agent_duration_seconds_count{error_type=""}[5m])) / sum(rate(gen_ai_invoke_agent_duration_seconds_count[5m]))
-1 - sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le="8"}[5m])) / sum(rate(gen_ai_invoke_agent_tool_calls_count[5m]))
+1 - sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le=~"8|8[.]0"}[5m])) / sum(rate(gen_ai_invoke_agent_tool_calls_count[5m]))
 sum(rate(gen_ai_execute_tool_duration_seconds_count{error_type!=""}[5m])) / sum(rate(gen_ai_execute_tool_duration_seconds_count[5m]))
 ```
 

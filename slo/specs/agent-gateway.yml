@@ -16,7 +16,7 @@ slos:
         error_query: >-
           sum(rate(gw_requests_total{gw_outcome="error"}[{{.window}}]))
         total_query: >-
-          sum(rate(gw_requests_total{gw_outcome=~"ok|ok_usage_unreported|error"}[{{.window}}]))
+          sum(rate(gw_requests_total{gw_outcome=~"ok|ok_usage_unreported|error"}[{{.window}}])) > 0
     alerting:
       name: GatewayRequestErrors
       labels:
@@ -40,9 +40,9 @@ slos:
         error_query: >-
           sum(rate(gw_request_time_to_first_token_seconds_count[{{.window}}]))
           -
-          sum(rate(gw_request_time_to_first_token_seconds_bucket{le="5"}[{{.window}}]))
+          sum(rate(gw_request_time_to_first_token_seconds_bucket{le=~"5|5[.]0"}[{{.window}}]))
         total_query: >-
-          sum(rate(gw_request_time_to_first_token_seconds_count[{{.window}}]))
+          sum(rate(gw_request_time_to_first_token_seconds_count[{{.window}}])) > 0
     alerting:
       name: GatewaySlowFirstToken
       labels:
@@ -68,7 +68,7 @@ slos:
         error_query: >-
           sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result="disagree"}[{{.window}}]))
         total_query: >-
-          sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result=~"agree|disagree"}[{{.window}}]))
+          sum(rate(gw_cache_shadow_checks_total{gw_cache_reason="semantic",gw_shadow_result=~"agree|disagree"}[{{.window}}])) > 0
     alerting:
       name: GatewayCacheWrongHits
       labels:

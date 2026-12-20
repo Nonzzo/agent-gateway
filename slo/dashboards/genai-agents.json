@@ -110,7 +110,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(1 - ((sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root=\"true\",error_type!=\"\"}[30d]))) / (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root=\"true\"}[30d])))) / 0.05) > -Inf",
+          "expr": "(1 - ((sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root=\"true\",error_type!=\"\"}[30d]))) / (sum(rate(gen_ai_invoke_agent_duration_seconds_count{gen_ai_agent_invocation_root=\"true\"}[30d])) > 0)) / 0.05) > -Inf",
           "legendFormat": "task-success",
           "refId": "A",
           "instant": true,
@@ -121,7 +121,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(1 - ((sum(rate(gen_ai_invoke_agent_tool_calls_count[30d])) - sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le=\"8\"}[30d]))) / (sum(rate(gen_ai_invoke_agent_tool_calls_count[30d])))) / 0.01) > -Inf",
+          "expr": "(1 - ((sum(rate(gen_ai_invoke_agent_tool_calls_count[30d])) - sum(rate(gen_ai_invoke_agent_tool_calls_bucket{le=~\"8|8[.]0\"}[30d]))) / (sum(rate(gen_ai_invoke_agent_tool_calls_count[30d])) > 0)) / 0.01) > -Inf",
           "legendFormat": "runaway",
           "refId": "B",
           "instant": true,
@@ -132,7 +132,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(1 - ((sum(rate(gen_ai_execute_tool_duration_seconds_count{error_type!=\"\"}[30d]))) / (sum(rate(gen_ai_execute_tool_duration_seconds_count[30d])))) / 0.02) > -Inf",
+          "expr": "(1 - ((sum(rate(gen_ai_execute_tool_duration_seconds_count{error_type!=\"\"}[30d]))) / (sum(rate(gen_ai_execute_tool_duration_seconds_count[30d])) > 0)) / 0.02) > -Inf",
           "legendFormat": "tool-call-success",
           "refId": "C",
           "instant": true,
@@ -453,7 +453,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "1 - sum by (gen_ai_agent_name) (rate(gen_ai_invoke_agent_tool_calls_bucket{gen_ai_agent_name=~\"$agent\",le=\"8\"}[$__rate_interval])) / sum by (gen_ai_agent_name) (rate(gen_ai_invoke_agent_tool_calls_count{gen_ai_agent_name=~\"$agent\"}[$__rate_interval]))",
+          "expr": "1 - sum by (gen_ai_agent_name) (rate(gen_ai_invoke_agent_tool_calls_bucket{gen_ai_agent_name=~\"$agent\",le=~\"8|8[.]0\"}[$__rate_interval])) / sum by (gen_ai_agent_name) (rate(gen_ai_invoke_agent_tool_calls_count{gen_ai_agent_name=~\"$agent\"}[$__rate_interval]))",
           "legendFormat": "{{gen_ai_agent_name}}",
           "refId": "A"
         }

@@ -23,6 +23,13 @@ make dashboards-check  # run every dashboard query against the local Prometheus
 
 The compose stack's Prometheus loads everything in `rules/`.
 
+Two details in the specs to keep when you add an SLO:
+
+- **`le=~"8|8[.]0"`, not `le="8"`.** Prometheus 2 stores a bucket label as the client wrote it, and Python's client
+  writes `8.0`. Prometheus 3 always stores `8.0`. With the wrong one, the alert never fires.
+- **`> 0` after each total.** A quiet 5 minutes is 0/0, and one NaN blanks Sloth's 30-day budget for 30 days. That
+  budget still counts a quiet 5 minutes as much as a busy one, so read the dashboards' number instead.
+
 ## SLOs
 
 | SLO | Objective | Layer | Alerts |

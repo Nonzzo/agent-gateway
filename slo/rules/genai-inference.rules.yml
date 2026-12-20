@@ -10,7 +10,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"|client_error|unsupported_parameter|client_cancelled"}[5m])))
       /
-      (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"client_error|unsupported_parameter|client_cancelled"}[5m])))
+      (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"client_error|unsupported_parameter|client_cancelled"}[5m])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-inference-provider-call-availability
@@ -21,7 +21,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"|client_error|unsupported_parameter|client_cancelled"}[30m])))
       /
-      (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"client_error|unsupported_parameter|client_cancelled"}[30m])))
+      (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"client_error|unsupported_parameter|client_cancelled"}[30m])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-inference-provider-call-availability
@@ -32,7 +32,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"|client_error|unsupported_parameter|client_cancelled"}[1h])))
       /
-      (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"client_error|unsupported_parameter|client_cancelled"}[1h])))
+      (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"client_error|unsupported_parameter|client_cancelled"}[1h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-inference-provider-call-availability
@@ -43,7 +43,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"|client_error|unsupported_parameter|client_cancelled"}[2h])))
       /
-      (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"client_error|unsupported_parameter|client_cancelled"}[2h])))
+      (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"client_error|unsupported_parameter|client_cancelled"}[2h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-inference-provider-call-availability
@@ -54,7 +54,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"|client_error|unsupported_parameter|client_cancelled"}[6h])))
       /
-      (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"client_error|unsupported_parameter|client_cancelled"}[6h])))
+      (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"client_error|unsupported_parameter|client_cancelled"}[6h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-inference-provider-call-availability
@@ -65,7 +65,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"|client_error|unsupported_parameter|client_cancelled"}[1d])))
       /
-      (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"client_error|unsupported_parameter|client_cancelled"}[1d])))
+      (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"client_error|unsupported_parameter|client_cancelled"}[1d])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-inference-provider-call-availability
@@ -76,7 +76,7 @@ groups:
     expr: |
       (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"|client_error|unsupported_parameter|client_cancelled"}[3d])))
       /
-      (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"client_error|unsupported_parameter|client_cancelled"}[3d])))
+      (sum(rate(gen_ai_client_inference_duration_seconds_count{error_type!~"client_error|unsupported_parameter|client_cancelled"}[3d])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-inference-provider-call-availability
@@ -184,9 +184,9 @@ groups:
   rules:
   - record: slo:sli_error:ratio_rate5m
     expr: |
-      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[5m])) - sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_bucket{le="5"}[5m])))
+      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[5m])) - sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_bucket{le=~"5|5[.]0"}[5m])))
       /
-      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[5m])))
+      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[5m])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-inference-time-to-first-chunk
@@ -195,9 +195,9 @@ groups:
       sloth_window: 5m
   - record: slo:sli_error:ratio_rate30m
     expr: |
-      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[30m])) - sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_bucket{le="5"}[30m])))
+      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[30m])) - sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_bucket{le=~"5|5[.]0"}[30m])))
       /
-      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[30m])))
+      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[30m])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-inference-time-to-first-chunk
@@ -206,9 +206,9 @@ groups:
       sloth_window: 30m
   - record: slo:sli_error:ratio_rate1h
     expr: |
-      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[1h])) - sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_bucket{le="5"}[1h])))
+      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[1h])) - sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_bucket{le=~"5|5[.]0"}[1h])))
       /
-      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[1h])))
+      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[1h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-inference-time-to-first-chunk
@@ -217,9 +217,9 @@ groups:
       sloth_window: 1h
   - record: slo:sli_error:ratio_rate2h
     expr: |
-      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[2h])) - sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_bucket{le="5"}[2h])))
+      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[2h])) - sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_bucket{le=~"5|5[.]0"}[2h])))
       /
-      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[2h])))
+      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[2h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-inference-time-to-first-chunk
@@ -228,9 +228,9 @@ groups:
       sloth_window: 2h
   - record: slo:sli_error:ratio_rate6h
     expr: |
-      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[6h])) - sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_bucket{le="5"}[6h])))
+      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[6h])) - sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_bucket{le=~"5|5[.]0"}[6h])))
       /
-      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[6h])))
+      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[6h])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-inference-time-to-first-chunk
@@ -239,9 +239,9 @@ groups:
       sloth_window: 6h
   - record: slo:sli_error:ratio_rate1d
     expr: |
-      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[1d])) - sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_bucket{le="5"}[1d])))
+      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[1d])) - sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_bucket{le=~"5|5[.]0"}[1d])))
       /
-      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[1d])))
+      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[1d])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-inference-time-to-first-chunk
@@ -250,9 +250,9 @@ groups:
       sloth_window: 1d
   - record: slo:sli_error:ratio_rate3d
     expr: |
-      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[3d])) - sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_bucket{le="5"}[3d])))
+      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[3d])) - sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_bucket{le=~"5|5[.]0"}[3d])))
       /
-      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[3d])))
+      (sum(rate(gen_ai_client_inference_time_to_first_chunk_seconds_count[3d])) > 0)
     labels:
       pack: agent-slo-pack
       sloth_id: genai-inference-time-to-first-chunk

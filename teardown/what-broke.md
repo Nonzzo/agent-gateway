@@ -281,3 +281,17 @@ Format per entry: date | what you expected | what happened | root cause | fix | 
   fire that early, but the fix doesn't depend on them: counting the failed run's refusals would have put its
   6-hour window near 10%.
 - **Detecting it:** a breaker open for minutes (`GatewayProviderBreakerOpen`) while its provider's SLO looks fine.
+
+## 2026-12-20 | The runaway alert would never fire on Prometheus 3
+
+- **Expected:** the agent SLOs work for any agent that emits the OpenTelemetry metrics.
+- **Happened:** copied into another project, `AgentRunaway` stayed silent with every task over the limit. It works in
+  this repo's stack.
+- **Root cause:** the rules asked for the bucket `le="8"`. This stack (Prometheus 2.53, behind the collector) stores `8`.
+  Prometheus 3 stores `8.0`, and so does any version when Python's Prometheus client is scraped directly. A missing
+  bucket gives no result, so nothing fails. Both "slow first token" SLOs had the same problem.
+- **Fix:** the specs accept both. They also skip quiet periods, so Sloth's recorded 30-day budget is a number again
+  (see 2026-12-17). One runbook still pointed at that budget, and the first query in the runaway runbook returned
+  nothing on any version: it subtracted series whose labels differ.
+- **Detecting it in prod:** after upgrading Prometheus, check that `slo:sli_error:ratio_rate1h` still has a value for
+  every SLO.
